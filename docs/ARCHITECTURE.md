@@ -44,7 +44,7 @@ api/ ──► gateway/ ──► detection/
 1. **Authenticate & Scope**: `api/` enforces mandatory Bearer gateway API key authentication on `POST /v1/chat/completions` -> `workspaces/` verifies `key_hash` via `key_prefix` lookup and resolves `workspace_id`. Console/Playground requests bind to the single seeded local workspace in local-only mode (console auth required before public deployment).
 2. **Validate Request**: `api/chat.py` counts actual JSON body bytes before parsing with `gateway/schemas.py`. Only `SIEVE_DEFAULT_MODEL` and text messages with `system`, `user` or `assistant` roles are supported. Optional fields are `stream=false`, `temperature` (0–2), `top_p` (0–1) and positive integer `max_tokens`. All other fields are rejected. Configure limits via `SIEVE_MAX_REQUEST_BYTES`, `SIEVE_MAX_MESSAGES` and `SIEVE_MAX_CONTENT_CHARS` (per message). Errors use fixed messages without submitted values or field paths.
 3. **Detect (Request)**:
-   - The deterministic [credential scanner](#credential-patterns) runs first in the planned pipeline.
+   - The deterministic [credential scanner](#credential-patterns) runs first.
    - Presidio + spaCy PII analyzer detects entity spans (`EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERSON`, etc.) when enabled.
    - Local prompt injection classifier (TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4) computes `injection_score` ∈ `[0.0, 1.0]` when enabled.
    - Any failure or timeout in a required detector aborts forwarding immediately (fail closed).
@@ -59,9 +59,22 @@ api/ ──► gateway/ ──► detection/
    - If `inspect_response` is enabled, run PII + credential detection on provider output (failing closed on detector error); mask or block before returning an OpenAI-compatible response.
 6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
 
+## Local PII detection
+
+`PIIDetector` is registered as `pii` for English inspection. The process loads one [locked English model](../README.md#local-english-pii-model) on first use. A lock serializes access to the shared spaCy memory zone. Presidio decision tracing and context enhancement are disabled to keep message text out of logs. Loading or inference errors raise `InspectionFailed`.
+
+| Category | Signal and limitations |
+| --- | --- |
+| `PERSON`, `LOCATION` | Small English spaCy NER model. Short, ambiguous, unfamiliar or multilingual names may be missed or mislabeled. |
+| `EMAIL_ADDRESS` | Local Presidio recognizer for common dotted domains. No DNS or public suffix lookup. Unusual quoted addresses can be missed. |
+| `PHONE_NUMBER` | Presidio phone recognizer with default regions. Country codes help disambiguate local numbers. Numeric identifiers may match. |
+| `CREDIT_CARD` | Local 13–19 digit candidates with optional spaces or hyphens and Presidio Luhn validation. A valid checksum does not prove issuance. |
+
+Findings preserve message-relative character spans and recognizer scores, including distinct overlapping categories. Scores are heuristic. Synthetic fixtures check specific examples and do not establish real-world recall.
+
 ## Credential patterns
 
-Phase 3B provides `CredentialDetector` for registration as `credential`. It scans each message independently. The gateway does not yet run inspection.
+Phase 3E runs `credential` then `pii` through `DetectionService` on requests and validated mock responses. Both are required. The gateway replaces all reported spans with typed placeholders before forwarding or returning content. A failed inspection or redaction returns 503. Configurable policy evaluation remains deferred.
 
 | Category | Supported shapes | Severity / confidence |
 | --- | --- | --- |

@@ -12,6 +12,8 @@ from sqlalchemy import event
 from app.config import Settings
 from app.db.models import ProviderConfig, Workspace
 from app.db.session import get_db_session
+from app.detection.credentials import CredentialDetector
+from app.detection.pii import PIIDetector
 from app.gateway.schemas import AssistantMessage, ChatChoice, ChatCompletionRequest, ChatCompletionResponse
 from app.gateway.service import complete_chat
 from app.main import create_app
@@ -69,6 +71,56 @@ def test_mock_completion_does_not_store_or_log_prompt(client, db_session, caplog
         assert PRIVATE not in caplog.text + invalid.text
     finally:
         event.remove(connection, "before_cursor_execute", check_sql)
+
+
+def test_both_directions_redacted(client, db_session, monkeypatch, caplog):
+    _, _, headers = provision(db_session)
+    email = "synthetic@example.org"
+    token = "ghp_" + "Z" * 36
+    payload = {**BODY, "messages": [
+        {"role": "system", "content": "keep this"},
+        {"role": "user", "content": f'password="Bearer {token}"'},
+        {"role": "user", "content": f"Email {email}"},
+    ]}
+    call = AsyncMock(return_value=ChatChoice(
+        index=0, finish_reason="stop",
+        message=AssistantMessage(content=f"Email {email}\nBearer {token}"),
+    ))
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=payload, headers=headers)
+    assert response.status_code == 200
+    call.assert_awaited_once()
+    sent = call.await_args.args[0].messages
+    assert [m.role for m in sent] == ["system", "user", "user"]
+    assert [m.content for m in sent] == [
+        "keep this", 'password="[REDACTED:PASSWORD]"', "Email [REDACTED:EMAIL_ADDRESS]",
+    ]
+    reply = response.json()["choices"][0]["message"]["content"]
+    assert reply == "Email [REDACTED:EMAIL_ADDRESS]\nBearer [REDACTED:GITHUB_TOKEN]"
+    assert all(value not in response.text + caplog.text for value in (token, email))
+
+
+@pytest.mark.parametrize("detector", [PIIDetector, CredentialDetector])
+@pytest.mark.parametrize("direction", ["request", "response"])
+def test_required_inspection_failure(client, db_session, monkeypatch, caplog, detector, direction):
+    _, _, headers = provision(db_session)
+    original = detector.detect
+
+    def fail(self, source):
+        if source.direction == direction:
+            raise RuntimeError(PRIVATE)
+        return original(self, source)
+
+    call = AsyncMock(return_value=ChatChoice(
+        index=0, finish_reason="stop", message=AssistantMessage(content=PRIVATE),
+    ))
+    monkeypatch.setattr(detector, "detect", fail)
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=BODY, headers=headers)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "inspection_failed"
+    assert call.await_count == (0 if direction == "request" else 1)
+    assert PRIVATE not in response.text + caplog.text
 
 
 def test_auth_precedes_validation(client, db_session):

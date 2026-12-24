@@ -42,11 +42,13 @@
 - **Acceptance Criteria**: Valid gateway key authenticates and proxies non-streaming text requests to `MockProvider` in `< 50 ms` p95 overhead; unsupported features (`stream=true`, tools, multimodal) return explicit `400`/`422` errors; missing/invalid/revoked keys return `401`; cross-workspace key/resource access returns `404`; raw API keys never appear in DB or logs (verified by Pytest).
 
 ## Phase 3: Data Protection
+- [x] Linux development environment: Run the locked Python 3.12 backend and English model in Compose with hot reload, localhost API access and separate ephemeral test PostgreSQL.
 - [x] Phase 3A: Add the detector protocol, registry, typed in-memory inputs and metadata-only findings. Validate confidence and message-relative character spans. Synthetic tests distinguish clean inspection from required detector failure without logging or storing content.
-- [ ] Implement Presidio + spaCy PII detector and deterministic placeholder redactor
 - [x] Phase 3B: Implement bounded credential patterns for API keys, AWS access key IDs, GitHub and Bearer tokens, private key markers and password assignments. Test synthetic matches, exclusions, Unicode offsets, overlaps and large near-misses.
-- [ ] Implement post-provider response inspection for PII and credential leakage with fail-closed detector error handling
-- [ ] Build synthetic PII fixtures to complement the Phase 3B credential cases
+- [x] Phase 3C: Add local English Presidio and spaCy detection for people, locations, email addresses, phones and payment cards. Test synthetic examples, negative cases, offsets, overlaps, engine reuse, privacy and fail-closed errors.
+- [x] Phase 3D: Validate all message-relative spans before replacing them with `[REDACTED:<CATEGORY>]`. Merge overlaps using the earliest start, longest span at that start and alphabetical category for ties. Preserve adjacent spans, roles and unaffected text. Invalid input aborts redaction without returning partial output.
+- [x] Phase 3E: Inspect and redact requests and mock responses. Required inspection failures return 503. Run the [synthetic evaluation](PROTECTION_EVALUATION.md) and verify removal of every exact match.
+- [ ] Meet recall targets on the labeled evaluation set. Phase 3E measured 14/15 credential spans (93.3%) and 22/26 PII spans (84.6%). Phase 3 remains open.
 - **Acceptance Criteria**: Pytest suite achieves `100%` detection on the synthetic credential fixture set and `≥ 95%` recall on synthetic PII fixtures; redacted prompts replace spans with typed placeholders (`[REDACTED:<TYPE>]`) before provider forwarding; response inspection catches simulated provider leaks; simulated detector failures fail closed (`503`) without calling the provider.
 
 ## Phase 4: Threat Detection

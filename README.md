@@ -4,7 +4,48 @@
 
 Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
 
-**Current Phase**: Phase 2 (Gateway engine) in progress. Phase 2A authentication is complete.
+**Current work**: Phase 3E local inspection and redaction. Gateway forwarding remains mock-only. The [synthetic evaluation](docs/PROTECTION_EVALUATION.md) shows remaining recall gaps.
+
+## Linux backend development
+
+Use Docker Compose v2.24+ with Linux containers. Stop any native server using port 8000 first. From the repository root, start the backend and check its health.
+
+```sh
+docker compose up -d --build --wait backend
+curl http://127.0.0.1:8000/health
+```
+
+For a new database or pending migrations, initialize or upgrade the development database.
+
+```sh
+docker compose exec backend python -m alembic upgrade head
+docker compose exec backend python -m app.db.seed
+```
+
+Compose keeps the existing `sieve_pgdata` volume and connects through `postgres:5432`. The optional root `.env` supplies settings. The Linux Python 3.12 environment lives in `/opt/venv`, separate from Windows. Uvicorn reloads changes under `backend/app`. Rebuild after dependency changes.
+
+For the frontend, run `npm ci` once in `frontend/`, then `npm run dev` and open `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000`.
+
+Run the backend suite from the repository root after building the image. Tests do not require port 8000.
+
+```sh
+docker compose --profile test up -d --wait postgres-test
+docker compose run --rm --no-deps backend sh -c 'SIEVE_ENV=test SIEVE_DATABASE_URL="$SIEVE_TEST_DATABASE_URL" python -m pytest -q -p no:cacheprovider'
+docker compose --profile test stop postgres-test
+```
+
+Both test URLs point to `postgres-test:5432/sieve_test` during this command. Stopping the test service discards its in-memory data. Use `docker compose stop` to stop development services. Avoid `down -v` to preserve PostgreSQL data.
+
+## Local English PII model
+
+From `backend/` with Python 3.12, run:
+
+```sh
+uv sync --locked --dev
+uv run --locked python -m pytest tests/test_pii.py -q
+```
+
+The initial sync needs package registry and GitHub release access unless cached. The lock includes Presidio Analyzer 2.2.366, spaCy 3.8.11 and the official `en_core_web_sm` 3.8.0 wheel. No separate model download is needed. Inference runs offline. If native spaCy modules cannot load, required inspection fails closed. The locked suite was verified on Linux with Python 3.12.
 
 ## Local gateway keys
 

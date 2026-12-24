@@ -9,7 +9,10 @@ from app.api.auth import require_gateway_key
 from app.api.errors import GatewayError
 from app.db.session import get_db_session
 from app.gateway.schemas import ChatCompletionRequest, ChatCompletionResponse, ErrorDetail, ErrorResponse
-from app.gateway.service import complete_chat, resolve_provider
+from app.detection.service import InspectionFailed
+from app.gateway.protection import protected_chat
+from app.gateway.redaction import RedactionFailed
+from app.gateway.service import resolve_provider
 from app.providers.errors import (
     InvalidProviderResponse,
     ProviderError,
@@ -69,7 +72,11 @@ async def chat_completions(
 ) -> ChatCompletionResponse:
     try:
         provider = await run_in_threadpool(resolve_provider, session, identity.workspace_id, body.model)
-        return await complete_chat(provider, body, request.app.state.settings.provider_timeout_seconds)
+        return await protected_chat(provider, body, request.app.state.settings.provider_timeout_seconds)
+    except (InspectionFailed, RedactionFailed):
+        raise GatewayError(503, ErrorDetail(
+            type="server_error", code="inspection_failed", message="Data protection unavailable."
+        )) from None
     except ProviderError as exc:
         raise provider_error_response(exc) from None
 

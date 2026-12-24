@@ -1,4 +1,43 @@
 services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/workspace:ro
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SIEVE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sieve}:${POSTGRES_PASSWORD:-sieve}@postgres:5432/${POSTGRES_DB:-sieve}
+      SIEVE_TEST_DATABASE_URL: postgresql+psycopg://sieve_test:sieve_test_password@postgres-test:5432/sieve_test
+      SIEVE_CORS_ORIGINS: '${SIEVE_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-test:
+    profiles: ["test"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sieve_test
+      POSTGRES_PASSWORD: sieve_test_password
+      POSTGRES_DB: sieve_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sieve_test", "-d", "sieve_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
   postgres:
     image: postgres:16-alpine
     container_name: sieve-postgres
