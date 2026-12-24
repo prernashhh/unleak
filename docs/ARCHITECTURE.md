@@ -83,7 +83,7 @@ Phase 3E runs `credential` then `pii` through `DetectionService` on requests and
 | `GITHUB_TOKEN` | `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` + 36 alphanumerics, or `github_pat_` + 82 alphanumerics or underscores | critical / 0.99 |
 | `PRIVATE_KEY` | PEM opening marker only, generic or RSA, EC, DSA, OPENSSH or ENCRYPTED | critical / 0.99 |
 | `BEARER_TOKEN` | Case-insensitive Bearer label, 1–16 spaces or tabs, 8–4096 token characters and up to two padding signs | high / 0.90 |
-| `PASSWORD` | Case-insensitive password, passwd or pwd assignment using `=` or `:`, up to 16 spaces or tabs on each side. Single-line quoted values of 1–256 characters or bare values of 4–256 | high / 0.85 quoted, 0.80 bare |
+| `PASSWORD` | Case-insensitive password, passwd or pwd assignment using `=` or `:`, up to 16 spaces or tabs on each side. Single-line quoted values of 1–256 characters, bare values of 4–256 or short bare values of 1–3 containing a non-ASCII-letter character | high / 0.85 quoted, 0.80 bare, 0.75 short |
 
 Spans cover values or markers, excluding assignment labels and quotes. Exact duplicates prefer the first category in rule order (specific tokens before contextual labels). Distinct overlaps remain, sorted by message, start and then longest span first. No matched text is returned.
 

@@ -7,7 +7,7 @@
 | 0 | Planning and documentation | Completed |
 | 1 | Project foundation | Completed |
 | 2 | Gateway engine | In progress |
-| 3 | Data protection | In progress |
+| 3 | Data protection | Completed on original synthetic criteria |
 | 4 | Threat detection | Pending |
 | 5 | Policy enforcement | Pending |
 | 6 | Product interface | Pending |
@@ -48,7 +48,7 @@
 - [x] Phase 3C: Add local English Presidio and spaCy detection for people, locations, email addresses, phones and payment cards. Test synthetic examples, negative cases, offsets, overlaps, engine reuse, privacy and fail-closed errors.
 - [x] Phase 3D: Validate all message-relative spans before replacing them with `[REDACTED:<CATEGORY>]`. Merge overlaps using the earliest start, longest span at that start and alphabetical category for ties. Preserve adjacent spans, roles and unaffected text. Invalid input aborts redaction without returning partial output.
 - [x] Phase 3E: Inspect and redact requests and mock responses. Required inspection failures return 503. Run the [synthetic evaluation](PROTECTION_EVALUATION.md) and verify removal of every exact match.
-- [ ] Meet recall targets on the labeled evaluation set. Phase 3E measured 14/15 credential spans (93.3%) and 22/26 PII spans (84.6%). Phase 3 remains open.
+- [x] Phase 3F: Refine contextual recognition and check thresholds. Original recall met both targets (15/15 credentials, 26/26 PII). Separate held-out recall was 8/9 credentials and 17/21 PII. See [evaluation and remaining gaps](PROTECTION_EVALUATION.md).
 - **Acceptance Criteria**: Pytest suite achieves `100%` detection on the synthetic credential fixture set and `≥ 95%` recall on synthetic PII fixtures; redacted prompts replace spans with typed placeholders (`[REDACTED:<TYPE>]`) before provider forwarding; response inspection catches simulated provider leaks; simulated detector failures fail closed (`503`) without calling the provider.
 
 ## Phase 4: Threat Detection

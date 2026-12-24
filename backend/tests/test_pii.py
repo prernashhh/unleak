@@ -60,6 +60,17 @@ def test_negative_and_invalid_checksum():
     assert all(f.category != "CREDIT_CARD" for f in inspect("4111 1111 1111 1112"))
 
 
+def test_contextual_spans_and_identifier_exclusions():
+    results = inspect("Notify Al before lunch.", "Location: Lima", "Fax: +44 7700 900321",
+                      "Order ID: 4155550138", "Email format: invalid")
+    spans = {(f.message_index, f.category, f.start, f.end) for f in results}
+    assert (0, "PERSON", 7, 9) in spans
+    assert (1, "LOCATION", 10, 14) in spans
+    assert (2, "PHONE_NUMBER", 5, 20) in spans
+    assert not any(i == 3 and category == "PHONE_NUMBER" for i, category, *_ in spans)
+    assert (4, "PERSON", 0, 5) not in spans
+
+
 def test_overlapping_results_keep_both_categories(monkeypatch):
     results = [
         SimpleNamespace(entity_type="LOCATION", start=2, end=6, score=0.75),

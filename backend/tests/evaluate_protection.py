@@ -13,12 +13,12 @@ from app.gateway.schemas import ChatMessage
 from tests.protection_dataset import CASES
 
 
-def evaluate(repeats=5):
+def evaluate(repeats=5, cases=CASES, threshold=0.0):
     counts = defaultdict(Counter)
     latency = defaultdict(list)
     benign_fp = 0
     inspect_content(DetectionInput(direction="request", messages=["warm up"]))
-    for parts in CASES:
+    for parts in cases:
         text = ""
         expected = Counter()
         for part in parts:
@@ -34,8 +34,13 @@ def evaluate(repeats=5):
             start = perf_counter_ns()
             findings = inspect_content(source)
             elapsed = (perf_counter_ns() - start) / 1e6
+            latency["overall"].append(elapsed)
+            for group, categories in (("credentials", CredentialDetector.categories), ("PII", PIIDetector.categories)):
+                if labels & categories:
+                    latency[group].append(elapsed)
             for label in labels:
                 latency[label].append(elapsed)
+        findings = tuple(f for f in findings if f.detector != "pii" or f.confidence >= threshold)
         actual = Counter((f.category, f.message_index, f.start, f.end) for f in findings)
         if not expected:
             benign_fp += actual.total()
@@ -58,12 +63,21 @@ def report(label, counts, durations=()):
           ratio(2 * tp, 2 * tp + fp + fn), counts["removed"], p95)
 
 
-if __name__ == "__main__":
-    counts, latency, benign_fp = evaluate()
+def benchmark(cases):
+    counts, latency, benign_fp = evaluate(cases=cases)
     print("category TP FP FN precision recall F1 removed p95_ms")
-    for category in sorted((latency.keys() | counts.keys()) - {"benign"}):
+    for category in sorted(counts):
         report(category, counts[category], latency[category])
     report("benign_subset", Counter(fp=benign_fp), latency["benign"])
     for group, categories in (("credentials", CredentialDetector.categories), ("PII", PIIDetector.categories)):
-        report(group, sum((counts[c] for c in categories), Counter()))
-    report("overall", sum(counts.values(), Counter()))
+        report(group, sum((counts[c] for c in categories), Counter()), latency[group])
+    report("overall", sum(counts.values(), Counter()), latency["overall"])
+
+
+if __name__ == "__main__":
+    from tests.protection_holdout import HOLDOUT
+
+    print("Original")
+    benchmark(CASES)
+    print("Held out")
+    benchmark(HOLDOUT)

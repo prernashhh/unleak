@@ -16,6 +16,60 @@ _SEVERITY = {
 }
 _LOCK = Lock()
 
+_CONTACT = re.compile(
+    r"(?i:\b(?:ask|contact|call|notify|tell|consult))[ \t]{1,8}"
+    r"([^\W\d_]{2,32})(?=(?i:[ \t]{1,8}(?:for|about|to|at|before|after|on|in)\b)|[.!?]|$)"
+)
+_DESTINATION = re.compile(
+    r"(?i:\b(?:(?:destination|city|location)[ \t]{0,8}[:=]|"
+    r"(?:ship|deliver|send|move|travel|fly)(?: it)? to))[ \t]{1,8}"
+    r"([^\W\d_]{2,40}(?:[ \t][^\W\d_]{2,40}){0,3})(?=[.,;!?\n]|$)"
+)
+_PHONE = re.compile(
+    r"(?i:\b(?:tel|telephone|mobile|phone|call|cell|fax)\b)[ \t:=]{1,8}"
+    r"(\+[1-9][0-9]{0,2}(?:[ .-][0-9]{2,6}){2,4})(?![0-9]|[ .-][0-9])"
+)
+_REFERENCE = re.compile(r"(?i:\b(?:order|invoice|ticket|tracking|reference|build)"
+                        r"(?:[ \t]{1,8}(?:id|number|no\.?))?[ \t:#=]{1,12})$")
+_FIELD = re.compile(r"(?i:email|phone|mobile|address|password|contact|name|fax|tel)")
+
+
+def _contextual_spans(text, results, model):
+    """Retain overlapping evidence but avoid duplicate or conflicting exact spans."""
+    spans = {}
+    for result in results:
+        start, end = result.start, result.end
+        category = result.entity_type
+        if category == "PERSON" and _FIELD.fullmatch(text, start, end):
+            continue
+        if (category == "PHONE_NUMBER" and text[start:end].isdigit()
+                and _REFERENCE.search(text, max(0, start - 48), start)):
+            continue
+        spans[start, end, category] = result.score
+
+    for match in _CONTACT.finditer(text):
+        start, end = match.span(1)
+        if match[1].istitle() and not _FIELD.fullmatch(match[1]):
+            spans.setdefault((start, end, "PERSON"), 0.65)
+
+    for match in _DESTINATION.finditer(text):
+        start, end = match.span(1)
+        if (start, end, "LOCATION") in spans or not match[1].istitle():
+            continue
+        # Shipping recipients can also be people. Require independent place evidence.
+        prefix = "They live in "
+        doc = model(prefix + match[1] + ".")
+        if any(ent.label_ in {"GPE", "LOC"} and ent.start_char == len(prefix)
+               and ent.end_char == len(prefix) + end - start for ent in doc.ents):
+            spans.pop((start, end, "PERSON"), None)
+            spans[start, end, "LOCATION"] = 0.75
+
+    for match in _PHONE.finditer(text):
+        start, end = match.span(1)
+        if 8 <= sum(c.isdigit() for c in match[1]) <= 15:
+            spans.setdefault((start, end, "PHONE_NUMBER"), 0.6)
+    return spans
+
 
 @cache
 def _load_analyzer():
@@ -76,22 +130,22 @@ class PIIDetector:
             with _LOCK:
                 analyzer, model = _load_analyzer()
                 with model.memory_zone():
-                    return self._inspect(source, analyzer)
+                    return self._inspect(source, analyzer, model)
         except Exception:
             pass
         raise InspectionFailed("PII inspection unavailable")
 
-    def _inspect(self, source, analyzer) -> list[Finding]:
+    def _inspect(self, source, analyzer, model) -> list[Finding]:
         findings = []
         for index, message in enumerate(source.messages):
-            results = analyzer.analyze(
-                text=message.get_secret_value(), language="en", entities=list(_SEVERITY)
-            )
-            for result in sorted(results, key=lambda r: (r.start, -r.end, r.entity_type)):
+            text = message.get_secret_value()
+            results = analyzer.analyze(text=text, language="en", entities=list(_SEVERITY))
+            spans = _contextual_spans(text, results, model)
+            for start, end, category in sorted(spans, key=lambda key: (key[0], -key[1], key[2])):
                 finding = Finding(
-                    detector=self.name, category=result.entity_type,
-                    severity=_SEVERITY[result.entity_type], confidence=result.score,
-                    message_index=index, start=result.start, end=result.end,
+                    detector=self.name, category=category,
+                    severity=_SEVERITY[category], confidence=spans[start, end, category],
+                    message_index=index, start=start, end=end,
                 )
                 finding.check_bounds(source)
                 findings.append(finding)

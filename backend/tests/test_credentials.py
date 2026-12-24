@@ -79,3 +79,14 @@ def test_large_near_misses_are_bounded():
     started = perf_counter()
     assert inspect(text) == ()
     assert perf_counter() - started < 2
+
+
+@pytest.mark.parametrize("label,value", [("pwd", "9"), ("password", "Q!"), ("passwd", "5z?")])
+def test_short_bare_assignment(label, value):
+    prefix = f"{label} = "
+    finding, = inspect(prefix + value + ";")
+    assert (finding.category, finding.start, finding.end) == ("PASSWORD", len(prefix), len(prefix + value))
+
+
+def test_short_prose_and_placeholders():
+    assert inspect("password: yes", "pwd=***", "passwd: off", "password=$X") == ()

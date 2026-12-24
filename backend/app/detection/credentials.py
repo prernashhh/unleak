@@ -39,6 +39,10 @@ _RULES = (
     )),
     _Rule("PASSWORD", "high", 0.85, re.compile(_PASSWORD + r'"([^"\r\n]{1,256})"')),
     _Rule("PASSWORD", "high", 0.85, re.compile(_PASSWORD + r"'([^'\r\n]{1,256})'")),
+    # Short bare values need a digit or punctuation, not just a prose word.
+    _Rule("PASSWORD", "high", 0.75, re.compile(
+        _PASSWORD + r"""(?![=$<{*])((?![a-z]{1,3}(?=$|[\s,;}\]]))[^\s"',;}\]]{1,3})(?=$|[\s,;}\]])"""
+    )),
     _Rule("PASSWORD", "high", 0.80, re.compile(
         _PASSWORD + r"""(?![=$<{*]|(?:null|none|true|false)\b)([^\s"',;}\]]{4,256})(?=$|[\s,;}\]])"""
     )),

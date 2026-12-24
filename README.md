@@ -4,7 +4,7 @@
 
 Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
 
-**Current work**: Phase 3E local inspection and redaction. Gateway forwarding remains mock-only. The [synthetic evaluation](docs/PROTECTION_EVALUATION.md) shows remaining recall gaps.
+**Current work**: Phase 3F detection refinement. Gateway forwarding remains mock-only. The [synthetic evaluation](docs/PROTECTION_EVALUATION.md) shows remaining held-out recall gaps.
 
 ## Linux backend development
 
