@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sieve-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sieve}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sieve}
+      POSTGRES_DB: ${POSTGRES_DB:-sieve}
+    ports:
+      - "127.0.0.1:${SIEVE_DB_PORT:-5435}:5432"
+    volumes:
+      - sieve_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sieve} -d ${POSTGRES_DB:-sieve}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sieve_pgdata:
+    name: sieve_pgdata
