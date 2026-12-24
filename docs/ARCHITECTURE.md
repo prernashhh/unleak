@@ -44,7 +44,7 @@ api/ ──► gateway/ ──► detection/
 1. **Authenticate & Scope**: `api/` enforces mandatory Bearer gateway API key authentication on `POST /v1/chat/completions` -> `workspaces/` verifies `key_hash` via `key_prefix` lookup and resolves `workspace_id`. Console/Playground requests bind to the single seeded local workspace in local-only mode (console auth required before public deployment).
 2. **Validate Request**: `api/chat.py` counts actual JSON body bytes before parsing with `gateway/schemas.py`. Only `SIEVE_DEFAULT_MODEL` and text messages with `system`, `user` or `assistant` roles are supported. Optional fields are `stream=false`, `temperature` (0–2), `top_p` (0–1) and positive integer `max_tokens`. All other fields are rejected. Configure limits via `SIEVE_MAX_REQUEST_BYTES`, `SIEVE_MAX_MESSAGES` and `SIEVE_MAX_CONTENT_CHARS` (per message). Errors use fixed messages without submitted values or field paths.
 3. **Detect (Request)**:
-   - Deterministic Regex credential scanner runs first (zero-ambiguity secret patterns).
+   - The deterministic [credential scanner](#credential-patterns) runs first in the planned pipeline.
    - Presidio + spaCy PII analyzer detects entity spans (`EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERSON`, etc.) when enabled.
    - Local prompt injection classifier (TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4) computes `injection_score` ∈ `[0.0, 1.0]` when enabled.
    - Any failure or timeout in a required detector aborts forwarding immediately (fail closed).
@@ -58,6 +58,23 @@ api/ ──► gateway/ ──► detection/
    - Otherwise forward clean/redacted prompt to `providers/` (`MockProvider` or `GroqProvider` using env-configured credentials).
    - If `inspect_response` is enabled, run PII + credential detection on provider output (failing closed on detector error); mask or block before returning an OpenAI-compatible response.
 6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
+
+## Credential patterns
+
+Phase 3B provides `CredentialDetector` for registration as `credential`. It scans each message independently. The gateway does not yet run inspection.
+
+| Category | Supported shapes | Severity / confidence |
+| --- | --- | --- |
+| `API_KEY` | Sieve `sv_live_` + 8 lowercase hex digits + underscore + 43 URL-safe characters, `gsk_` + 32–64 alphanumerics, `sk-` + 20–200 URL-safe characters | critical / 0.98 |
+| `AWS_ACCESS_KEY` | `AKIA` or `ASIA` + 16 uppercase letters or digits, identifier only | high / 0.99 |
+| `GITHUB_TOKEN` | `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` + 36 alphanumerics, or `github_pat_` + 82 alphanumerics or underscores | critical / 0.99 |
+| `PRIVATE_KEY` | PEM opening marker only, generic or RSA, EC, DSA, OPENSSH or ENCRYPTED | critical / 0.99 |
+| `BEARER_TOKEN` | Case-insensitive Bearer label, 1–16 spaces or tabs, 8–4096 token characters and up to two padding signs | high / 0.90 |
+| `PASSWORD` | Case-insensitive password, passwd or pwd assignment using `=` or `:`, up to 16 spaces or tabs on each side. Single-line quoted values of 1–256 characters or bare values of 4–256 | high / 0.85 quoted, 0.80 bare |
+
+Spans cover values or markers, excluding assignment labels and quotes. Exact duplicates prefer the first category in rule order (specific tokens before contextual labels). Distinct overlaps remain, sorted by message, start and then longest span first. No matched text is returned.
+
+Scores are fixed heuristics. Examples and ordinary words can match. The scanner does not verify credentials, parse escaped quotes, decode obfuscation, join split messages or recognize arbitrary secrets. Some bare placeholders and masked assignments are skipped. A private key marker does not cover its body.
 
 ## Security Boundaries & Key Management
 

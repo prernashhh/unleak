@@ -7,7 +7,7 @@
 | 0 | Planning and documentation | Completed |
 | 1 | Project foundation | Completed |
 | 2 | Gateway engine | In progress |
-| 3 | Data protection | Pending |
+| 3 | Data protection | In progress |
 | 4 | Threat detection | Pending |
 | 5 | Policy enforcement | Pending |
 | 6 | Product interface | Pending |
@@ -42,10 +42,11 @@
 - **Acceptance Criteria**: Valid gateway key authenticates and proxies non-streaming text requests to `MockProvider` in `< 50 ms` p95 overhead; unsupported features (`stream=true`, tools, multimodal) return explicit `400`/`422` errors; missing/invalid/revoked keys return `401`; cross-workspace key/resource access returns `404`; raw API keys never appear in DB or logs (verified by Pytest).
 
 ## Phase 3: Data Protection
+- [x] Phase 3A: Add the detector protocol, registry, typed in-memory inputs and metadata-only findings. Validate confidence and message-relative character spans. Synthetic tests distinguish clean inspection from required detector failure without logging or storing content.
 - [ ] Implement Presidio + spaCy PII detector and deterministic placeholder redactor
-- [ ] Implement deterministic Regex credential detector (API keys, bearer tokens, private key headers, cloud secrets)
+- [x] Phase 3B: Implement bounded credential patterns for API keys, AWS access key IDs, GitHub and Bearer tokens, private key markers and password assignments. Test synthetic matches, exclusions, Unicode offsets, overlaps and large near-misses.
 - [ ] Implement post-provider response inspection for PII and credential leakage with fail-closed detector error handling
-- [ ] Build synthetic PII + fake-credential test fixtures
+- [ ] Build synthetic PII fixtures to complement the Phase 3B credential cases
 - **Acceptance Criteria**: Pytest suite achieves `100%` detection on the synthetic credential fixture set and `≥ 95%` recall on synthetic PII fixtures; redacted prompts replace spans with typed placeholders (`[REDACTED:<TYPE>]`) before provider forwarding; response inspection catches simulated provider leaks; simulated detector failures fail closed (`503`) without calling the provider.
 
 ## Phase 4: Threat Detection
