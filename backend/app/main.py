@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.chat import router as chat_router
+from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
 from app.config import Settings, get_settings
 from app.db.session import create_engine_from_settings, create_session_factory
@@ -35,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=_lifespan,
     )
     application.state.settings = resolved_settings
+    application.add_exception_handler(GatewayError, gateway_error_response)
 
     application.add_middleware(
         CORSMiddleware,
@@ -45,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(chat_router)
     return application
 
 

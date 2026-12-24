@@ -6,7 +6,7 @@
 | :---: | :--- | :--- |
 | 0 | Planning and documentation | Completed |
 | 1 | Project foundation | Completed |
-| 2 | Gateway engine | Pending |
+| 2 | Gateway engine | In progress |
 | 3 | Data protection | Pending |
 | 4 | Threat detection | Pending |
 | 5 | Policy enforcement | Pending |
@@ -32,10 +32,13 @@
 - **Phase 1D verification**: Local locked sync dry run, fresh PostgreSQL 16 migration, repeated seed, Pytest, lint and production build passed. Clean installs and the hosted GitHub Actions run remain unverified.
 
 ## Phase 2: Gateway Engine
-- [ ] Implement `workspaces/` module (single seeded workspace lookup + hashed gateway API key generation/verification)
-- [ ] Implement `providers/` protocol and `MockProvider` (deterministic synthetic responses)
-- [ ] Implement `gateway/` OpenAI-compatible `POST /v1/chat/completions` validation (non-streaming text only; explicit rejection of streaming, tools, and multimodal inputs), forwarding, and 5-stage checkpoint trace structure
-- [ ] Expose mandatory-authenticated gateway endpoint and local-only API key management endpoints
+- [x] Phase 2A: Local workspace key creation and revocation CLI, HMAC-SHA256 storage, constant-time Bearer verification and workspace identity dependency. Tests cover rejected credentials, revocation and isolation across colliding prefixes.
+- [x] Phase 2B: Define strict request, response and sanitized error contracts for `POST /v1/chat/completions`. Authenticated parsing enforces configurable byte, message count and per-message character limits. Tests reject streaming, tools, multimodal content and unknown fields.
+- [x] Phase 2C: Register authenticated `POST /v1/chat/completions` and forward validated requests through the async `LLMProvider` protocol to the local `MockProvider`. Require an active mock configuration matching the authenticated workspace and model. Missing, inactive, external or mismatched configurations return sanitized `503` errors. Tests cover isolation, authentication and prompt exclusion from SQL and logs.
+- [x] Phase 2D: Limit each mock provider call to one attempt with a positive, finite `SIEVE_PROVIDER_TIMEOUT_SECONDS` (default 30). Preserve caller cancellation, revalidate responses and return sanitized errors for rate limits (429), invalid responses or unexpected failures (502), unavailability (503) and timeouts (504). External forwarding remains disabled.
+- [x] Phase 2E: Add the HTTPX Groq adapter with a fixed endpoint, environment-only credentials and mocked success, malformed response, authentication, rate limit and timeout tests. Gateway routing remains mock-only.
+- [ ] Implement 5-stage checkpoint trace structure
+- [ ] Expose local-only API key management endpoints
 - **Acceptance Criteria**: Valid gateway key authenticates and proxies non-streaming text requests to `MockProvider` in `< 50 ms` p95 overhead; unsupported features (`stream=true`, tools, multimodal) return explicit `400`/`422` errors; missing/invalid/revoked keys return `401`; cross-workspace key/resource access returns `404`; raw API keys never appear in DB or logs (verified by Pytest).
 
 ## Phase 3: Data Protection
@@ -67,7 +70,7 @@
 - **Acceptance Criteria**: All 4 routes render cleanly with zero console errors; Vitest component tests pass; WCAG AA contrast checks pass on primary surfaces; interactive checkpoint visibly steps through all 5 stages and respects `prefers-reduced-motion`.
 
 ## Phase 7: Security and Reliability
-- [ ] Add `GroqProvider` via HTTPX reading upstream credentials strictly from environment configuration (DB-backed encrypted credential storage remains deferred)
+- [ ] After Phase 5 security enforcement is complete, enable and evaluate live Groq forwarding separately. Keep credentials in server environment configuration.
 - [ ] Add console authentication prior to any public deployment (gating `Overview`, `Requests`, `Policies`, `Playground`, and API key endpoints)
 - [ ] Add request size limits, rate/timeout guards, and security header middleware
 - [ ] Implement Playwright E2E tests covering Overview, Policy update -> Playground block/redact -> Requests inspection

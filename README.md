@@ -4,7 +4,13 @@
 
 Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
 
-**Current Phase**: Phase 1 Complete (Foundation) — Phase 2 (Gateway engine) next.
+**Current Phase**: Phase 2 (Gateway engine) in progress. Phase 2A authentication is complete.
+
+## Local gateway keys
+
+From `backend/`, generate a pepper once with `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Set `SIEVE_GATEWAY_KEY_PEPPER` privately in the environment shared by the CLI and API. Changing it invalidates existing keys.
+
+After migrations and workspace seeding, run `uv run python -m app.workspaces.cli create my-app`. Save the key from stdout immediately and keep its UUID from stderr for revocation. Avoid logging the output. Revoke with `uv run python -m app.workspaces.cli revoke <UUID>`. Both commands default to the seeded workspace and accept `--workspace <slug>` before the subcommand.
 
 ## Documentation
 

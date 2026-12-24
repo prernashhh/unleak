@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,12 +33,20 @@ class Settings(BaseSettings):
     default_workspace_slug: str = "local-default"
     default_provider: Literal["mock", "groq"] = "mock"
     default_model: str = "mock-echo-v1"
+    provider_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    max_request_bytes: int = Field(default=262144, gt=0)
+    max_messages: int = Field(default=64, gt=0)
+    max_content_chars: int = Field(default=16384, gt=0)
     database_url: str = Field(
         default="postgresql+psycopg://sieve:sieve@127.0.0.1:5435/sieve",
         validation_alias=AliasChoices("SIEVE_DATABASE_URL", "DATABASE_URL"),
         repr=False,
     )
     db_echo: bool = False
+    gateway_key_pepper: SecretStr = Field(default=SecretStr(""), repr=False)
+    groq_api_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias="GROQ_API_KEY", repr=False, exclude=True
+    )
 
 
 @lru_cache

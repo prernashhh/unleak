@@ -1,0 +1,192 @@
+"""Exercise the registered route through real authentication and PostgreSQL."""
+
+import asyncio
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import event
+
+from app.config import Settings
+from app.db.models import ProviderConfig, Workspace
+from app.db.session import get_db_session
+from app.gateway.schemas import AssistantMessage, ChatChoice, ChatCompletionRequest, ChatCompletionResponse
+from app.gateway.service import complete_chat
+from app.main import create_app
+from app.providers.errors import ProviderRateLimited, ProviderTimeout, ProviderUnavailable
+from app.providers.mock import MockProvider
+from app.workspaces.keys import create_key, revoke_key
+
+PATH = "/v1/chat/completions"
+PEPPER = "synthetic-only-" * 3
+PRIVATE = "synthetic-private-content-123"
+MODEL = "mock-echo-v1"
+BODY = {"model": MODEL, "messages": [{"role": "user", "content": PRIVATE}]}
+
+
+@pytest.fixture
+def client(db_session):
+    settings = Settings(env="test", default_model=MODEL, gateway_key_pepper=PEPPER)
+    app = create_app(settings)
+    app.dependency_overrides[get_db_session] = lambda: db_session
+    return TestClient(app)
+
+
+def provision(session, provider="mock", active=True, model=MODEL):
+    workspace = Workspace(name="Synthetic", slug=str(uuid4()))
+    session.add(workspace)
+    session.flush()
+    if provider:
+        session.add(ProviderConfig(
+            workspace_id=workspace.id, provider_type=provider, default_model=model, is_active=active,
+        ))
+    key_id, token = create_key(session, workspace.id, "synthetic", PEPPER)
+    return workspace.id, key_id, {"Authorization": f"Bearer {token}"}
+
+
+def test_mock_completion_does_not_store_or_log_prompt(client, db_session, caplog):
+    _, _, headers = provision(db_session)
+    caplog.set_level("DEBUG")
+
+    def check_sql(conn, cursor, statement, parameters, context, executemany):
+        assert PRIVATE not in statement and PRIVATE not in repr(parameters)
+
+    connection = db_session.connection()
+    event.listen(connection, "before_cursor_execute", check_sql)
+    try:
+        for _ in range(2):
+            response = client.post(PATH, json=BODY, headers=headers)
+            assert response.status_code == 200
+            result = ChatCompletionResponse.model_validate(response.json())
+            assert result.model == MODEL
+            assert result.choices[0].message.content == "OK"
+            assert PRIVATE not in response.text
+        invalid = client.post(PATH, json={**BODY, "stream": True}, headers=headers)
+        assert invalid.status_code == 400
+        db_session.flush()
+        assert PRIVATE not in caplog.text + invalid.text
+    finally:
+        event.remove(connection, "before_cursor_execute", check_sql)
+
+
+def test_auth_precedes_validation(client, db_session):
+    workspace_id, key_id, headers = provision(db_session)
+    assert revoke_key(db_session, workspace_id, key_id)
+    for auth in ({}, {"Authorization": "Bearer invalid"}, headers):
+        response = client.post(PATH, json={**BODY, "stream": True}, headers=auth)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "invalid_api_key"
+
+
+@pytest.mark.parametrize("config", [
+    {"provider": None}, {"active": False}, {"provider": "groq"}, {"model": "other-model"},
+])
+def test_no_cross_workspace_fallback(client, db_session, config):
+    allowed, _, first = provision(db_session)
+    blocked, _, second = provision(db_session, **config)
+    first["X-Workspace-ID"] = str(blocked)
+    second["X-Workspace-ID"] = str(allowed)
+    assert client.post(PATH, json=BODY, headers=first).status_code == 200
+    response = client.post(PATH, json=BODY, headers=second)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_unavailable"
+    assert PRIVATE not in response.text
+    assert "groq" not in response.text
+
+
+@pytest.mark.parametrize(("failure", "status", "code"), [
+    (ProviderUnavailable, 503, "provider_unavailable"),
+    (ConnectionError, 503, "provider_unavailable"),
+    (ProviderRateLimited, 429, "provider_rate_limited"),
+    (ProviderTimeout, 504, "provider_timeout"),
+    (TimeoutError, 504, "provider_timeout"),
+    (RuntimeError, 502, "provider_error"),
+])
+def test_provider_errors_are_private_and_not_retried(
+    client, db_session, monkeypatch, caplog, failure, status, code
+):
+    _, _, headers = provision(db_session)
+    credential = headers["Authorization"]
+    call = AsyncMock(side_effect=failure(f"{PRIVATE} {credential}"))
+    monkeypatch.setattr(MockProvider, "complete", call)
+    caplog.set_level("DEBUG")
+    response = client.post(PATH, json=BODY, headers=headers)
+    call.assert_awaited_once()
+    assert response.status_code == status
+    error = response.json()["error"]
+    assert error["code"] == code
+    assert error["type"] == ("rate_limit_error" if status == 429 else "server_error")
+    for value in (PRIVATE, credential.split()[1]):
+        assert value not in response.text + str(response.headers) + caplog.text
+
+
+@pytest.mark.parametrize("choice", [
+    None,
+    {"message": PRIVATE},
+    ChatChoice(index=0, message=AssistantMessage(content=PRIVATE + "\ud800"), finish_reason="stop"),
+    ChatChoice(index=1, message=AssistantMessage(content=PRIVATE), finish_reason="stop"),
+    ChatChoice.model_construct(
+        index=0, finish_reason="stop",
+        message=AssistantMessage.model_construct(role="user", content=PRIVATE),
+    ),
+])
+def test_malformed_provider_output(client, db_session, monkeypatch, caplog, choice):
+    _, _, headers = provision(db_session)
+    call = AsyncMock(return_value=choice)
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=BODY, headers=headers)
+    call.assert_awaited_once()
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "invalid_provider_response"
+    assert PRIVATE not in response.text + caplog.text
+
+
+def test_provider_deadline(client, db_session, monkeypatch):
+    _, _, headers = provision(db_session)
+    client.app.state.settings.provider_timeout_seconds = 0.01
+    cancelled = False
+
+    async def slow(request):
+        nonlocal cancelled
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+
+    call = AsyncMock(side_effect=slow)
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=BODY, headers=headers)
+    assert response.status_code == 504
+    assert response.json()["error"]["code"] == "provider_timeout"
+    assert cancelled
+    call.assert_awaited_once()
+
+
+def test_caller_cancellation_propagates():
+    async def exercise():
+        started = asyncio.Event()
+
+        async def wait(request):
+            started.set()
+            await asyncio.sleep(5)
+
+        provider = MockProvider()
+        provider.complete = AsyncMock(side_effect=wait)
+        body = ChatCompletionRequest.model_validate(BODY, context=Settings(default_model=MODEL))
+        task = asyncio.create_task(complete_chat(provider, body, timeout_seconds=10))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        provider.complete.assert_awaited_once()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("seconds", [0, -1, float("inf"), float("nan")])
+def test_timeout_must_be_positive_and_finite(seconds):
+    with pytest.raises(ValidationError):
+        Settings(provider_timeout_seconds=seconds)

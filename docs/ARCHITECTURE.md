@@ -28,7 +28,7 @@ api/ ──► gateway/ ──► detection/
 | `gateway/` | Orchestrates the 5-stage checkpoint pipeline, validates OpenAI-compatible non-streaming text requests (rejecting streaming/tools/multimodal), handles `playground` vs `gateway` execution | Direct DB session management outside UoW/audit service |
 | `detection/` | Pure inspection pipelines: PII (Presidio + spaCy), Credentials (compiled Regex), Prompt Injection (TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4). Outputs normalized `Finding` objects; errors propagate for fail-closed handling | Persisting logs, mutating policies |
 | `policies/` | Deterministic multi-policy evaluator: evaluates all enabled workspace policies in deterministic order (`priority ASC, created_at ASC, id ASC`) with `block` > `redact` > `allow` precedence | Calling external networks or ML models |
-| `providers/` | `LLMProvider` protocol + implementations (`MockProvider` initially, `GroqProvider` in Phase 7 via HTTPX). Reads upstream provider credentials from server environment configuration | Reading workspace audit logs or client API keys |
+| `providers/` | Async `LLMProvider` protocol, local `MockProvider` and offline-tested HTTPX `GroqProvider` adapter | Reading workspace audit logs or client API keys |
 | `audit/` | Persists sanitized event metadata only (`security_events` + `detection_findings`), stage timings, and character-count stats—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes | Storing raw/preview prompts, responses, unkeyed hashes, or secret values |
 | `db/` | SQLAlchemy 2.x async/sync engine, session lifecycle, Alembic migration config | Business/security logic |
 
@@ -42,7 +42,7 @@ api/ ──► gateway/ ──► detection/
 ## Request & Response Execution Pipeline
 
 1. **Authenticate & Scope**: `api/` enforces mandatory Bearer gateway API key authentication on `POST /v1/chat/completions` -> `workspaces/` verifies `key_hash` via `key_prefix` lookup and resolves `workspace_id`. Console/Playground requests bind to the single seeded local workspace in local-only mode (console auth required before public deployment).
-2. **Validate Request**: `gateway/` validates OpenAI-compatible non-streaming text payload structure, model allowlist, and maximum character bounds; explicitly rejects unsupported features (`stream=true`, `tools`/`functions`, multimodal/image content).
+2. **Validate Request**: `api/chat.py` counts actual JSON body bytes before parsing with `gateway/schemas.py`. Only `SIEVE_DEFAULT_MODEL` and text messages with `system`, `user` or `assistant` roles are supported. Optional fields are `stream=false`, `temperature` (0–2), `top_p` (0–1) and positive integer `max_tokens`. All other fields are rejected. Configure limits via `SIEVE_MAX_REQUEST_BYTES`, `SIEVE_MAX_MESSAGES` and `SIEVE_MAX_CONTENT_CHARS` (per message). Errors use fixed messages without submitted values or field paths.
 3. **Detect (Request)**:
    - Deterministic Regex credential scanner runs first (zero-ambiguity secret patterns).
    - Presidio + spaCy PII analyzer detects entity spans (`EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERSON`, etc.) when enabled.
@@ -60,6 +60,10 @@ api/ ──► gateway/ ──► detection/
 6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
 
 ## Security Boundaries & Key Management
+
+The gateway selects only `MockProvider`. The Groq adapter requires an injected HTTPX mock transport and a server-side `GROQ_API_KEY`. Neither a key nor a workspace configuration enables real traffic. External forwarding requires completed Phase 5 enforcement and a separate activation change.
+
+The adapter targets the fixed [Groq chat completions endpoint](https://console.groq.com/docs/api-reference), maps `max_tokens` to `max_completion_tokens`, and returns one validated text choice. Each call owns and closes its async client, uses `SIEVE_PROVIDER_TIMEOUT_SECONDS`, ignores proxy environment variables and disables redirects. There are no retries. Upstream authentication failures map to provider unavailability (503). Error bodies are discarded.
 
 - **Gateway API Keys**: Generated with high entropy (`sv_live_<prefix>_<secret>`). Only `key_prefix` and a keyed/salted cryptographic hash (`HMAC-SHA256` with server pepper or `Argon2id`) are stored. The raw key is shown once at creation.
 - **Provider Credentials**: Stored strictly in server environment configuration (e.g., `GROQ_API_KEY`) initially—never stored in database tables or serialized in API responses. Database-backed encrypted credential storage is deferred.
