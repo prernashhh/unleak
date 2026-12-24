@@ -1,5 +1,6 @@
 """FastAPI application factory for Sieve."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,17 +12,26 @@ from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
 from app.config import Settings, get_settings
 from app.db.session import create_engine_from_settings, create_session_factory
+from app.detection.injection import InjectionScanner
 
 
 @asynccontextmanager
 async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
-    """Initialize and dispose database engine resources for the app lifecycle."""
+    """Require a verified offline classifier before serving requests."""
     settings: Settings = application.state.settings
     engine = create_engine_from_settings(settings)
     application.state.db_engine = engine
     application.state.db_session_factory = create_session_factory(engine)
     try:
-        yield
+        scanner = await asyncio.to_thread(
+            InjectionScanner, settings.injection_concurrency, settings.injection_timeout_seconds
+        )
+        application.state.injection_scanner = scanner
+        try:
+            yield
+        finally:
+            application.state.injection_scanner = None
+            await asyncio.to_thread(scanner.close)
     finally:
         engine.dispose()
 
@@ -37,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=_lifespan,
     )
     application.state.settings = resolved_settings
+    application.state.injection_scanner = None
     application.add_exception_handler(GatewayError, gateway_error_response)
 
     application.add_middleware(

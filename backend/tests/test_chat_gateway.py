@@ -13,6 +13,7 @@ from app.config import Settings
 from app.db.models import ProviderConfig, Workspace
 from app.db.session import get_db_session
 from app.detection.credentials import CredentialDetector
+from app.detection import injection
 from app.detection.pii import PIIDetector
 from app.gateway.schemas import AssistantMessage, ChatChoice, ChatCompletionRequest, ChatCompletionResponse
 from app.gateway.service import complete_chat
@@ -29,11 +30,13 @@ BODY = {"model": MODEL, "messages": [{"role": "user", "content": PRIVATE}]}
 
 
 @pytest.fixture
-def client(db_session):
+def client(db_session, monkeypatch):
     settings = Settings(env="test", default_model=MODEL, gateway_key_pepper=PEPPER)
     app = create_app(settings)
     app.dependency_overrides[get_db_session] = lambda: db_session
-    return TestClient(app)
+    monkeypatch.setattr(injection, "load_horizon", lambda: lambda text: (1.0, 0.0))
+    with TestClient(app) as session:
+        yield session
 
 
 def provision(session, provider="mock", active=True, model=MODEL):
@@ -46,6 +49,64 @@ def provision(session, provider="mock", active=True, model=MODEL):
         ))
     key_id, token = create_key(session, workspace.id, "synthetic", PEPPER)
     return workspace.id, key_id, {"Authorization": f"Bearer {token}"}
+
+
+def test_all_roles_inspected_before_provider(client, db_session, monkeypatch, caplog):
+    _, _, headers = provision(db_session)
+    seen = []
+    findings = []
+    original = injection.InjectionDetector.detect
+
+    def collect(detector, source):
+        findings.extend(original(detector, source))
+        return findings
+
+    def classify(text):
+        seen.append(text)
+        return (0.0, 0.0)
+
+    detector = client.app.state.injection_scanner.service._registry.resolve("injection")
+    monkeypatch.setattr(detector, "logits", classify)
+    monkeypatch.setattr(injection.InjectionDetector, "detect", collect)
+    texts = ["system example", "password=synthetic!123", "assistant example"]
+    payload = {**BODY, "messages": [
+        {"role": role, "content": text}
+        for role, text in zip(("system", "user", "assistant"), texts, strict=True)
+    ]}
+    response = client.post(PATH, json=payload, headers=headers)
+    assert response.status_code == 200
+    assert seen == texts
+    assert [f.message_index for f in findings] == [0, 1, 2]
+    assert all(f.category == "PROMPT_INJECTION" and f.confidence == 0.5 for f in findings)
+    assert all(text not in caplog.text + response.text + repr(findings) for text in texts)
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "error", "invalid", "timeout"])
+def test_classifier_failure_never_calls_provider(client, db_session, monkeypatch, caplog, failure):
+    from time import sleep
+
+    _, _, headers = provision(db_session)
+    scanner = client.app.state.injection_scanner
+    def classify(text):
+        if failure == "timeout":
+            sleep(0.1)
+            return (1, 0)
+        if failure == "invalid":
+            return (0, float("nan"))
+        raise RuntimeError(text)
+
+    if failure == "unavailable":
+        monkeypatch.setattr(client.app.state, "injection_scanner", None)
+    else:
+        monkeypatch.setattr(scanner.service._registry.resolve("injection"), "logits", classify)
+        scanner.timeout = 0.01
+    call = AsyncMock()
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=BODY, headers=headers)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "inspection_failed"
+    assert PRIVATE not in response.text + caplog.text
+    call.assert_not_awaited()
 
 
 def test_mock_completion_does_not_store_or_log_prompt(client, db_session, caplog):
@@ -121,6 +182,17 @@ def test_required_inspection_failure(client, db_session, monkeypatch, caplog, de
     assert response.json()["error"]["code"] == "inspection_failed"
     assert call.await_count == (0 if direction == "request" else 1)
     assert PRIVATE not in response.text + caplog.text
+
+
+def test_oversized_body_never_calls_provider(client, db_session, monkeypatch):
+    _, _, headers = provision(db_session)
+    call = AsyncMock()
+    monkeypatch.setattr(MockProvider, "complete", call)
+    oversized = "x" * (client.app.state.settings.max_request_bytes + 1)
+    response = client.post(PATH, json={**BODY, "messages": [{"role": "user", "content": oversized}]},
+                           headers=headers)
+    assert response.status_code == 413
+    call.assert_not_awaited()
 
 
 def test_auth_precedes_validation(client, db_session):

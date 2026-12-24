@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     default_provider: Literal["mock", "groq"] = "mock"
     default_model: str = "mock-echo-v1"
     provider_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    injection_timeout_seconds: float = Field(default=5, gt=0, allow_inf_nan=False)
+    injection_concurrency: int = Field(default=1, ge=1, le=4)
     max_request_bytes: int = Field(default=262144, gt=0)
     max_messages: int = Field(default=64, gt=0)
     max_content_chars: int = Field(default=16384, gt=0)

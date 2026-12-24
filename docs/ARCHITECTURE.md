@@ -26,7 +26,7 @@ api/ ──► gateway/ ──► detection/
 | `api/` | FastAPI routers (`/health`, `/v1/chat/completions`, `/api/v1/workspaces`, `/api/v1/policies`, `/api/v1/events`, `/api/v1/playground`), mandatory gateway key auth dependency, HTTP mapping | Business logic, direct SQL queries |
 | `workspaces/` | Single seeded local workspace management (initially), gateway API key creation/revocation, cryptographic key hashing & verification | Accessing LLM providers |
 | `gateway/` | Orchestrates the 5-stage checkpoint pipeline, validates OpenAI-compatible non-streaming text requests (rejecting streaming/tools/multimodal), handles `playground` vs `gateway` execution | Direct DB session management outside UoW/audit service |
-| `detection/` | Pure inspection pipelines: PII (Presidio + spaCy), Credentials (compiled Regex), Prompt Injection (TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4). Outputs normalized `Finding` objects; errors propagate for fail-closed handling | Persisting logs, mutating policies |
+| `detection/` | Local Presidio, credential regex and Horizon Small inspection. Outputs normalized `Finding` objects and propagates failures. TF-IDF remains benchmark-only. | Persisting logs, mutating policies |
 | `policies/` | Deterministic multi-policy evaluator: evaluates all enabled workspace policies in deterministic order (`priority ASC, created_at ASC, id ASC`) with `block` > `redact` > `allow` precedence | Calling external networks or ML models |
 | `providers/` | Async `LLMProvider` protocol, local `MockProvider` and offline-tested HTTPX `GroqProvider` adapter | Reading workspace audit logs or client API keys |
 | `audit/` | Persists sanitized event metadata only (`security_events` + `detection_findings`), stage timings, and character-count stats—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes | Storing raw/preview prompts, responses, unkeyed hashes, or secret values |
@@ -46,7 +46,7 @@ api/ ──► gateway/ ──► detection/
 3. **Detect (Request)**:
    - The deterministic [credential scanner](#credential-patterns) runs first.
    - Presidio + spaCy PII analyzer detects entity spans (`EMAIL_ADDRESS`, `PHONE_NUMBER`, `PERSON`, etc.) when enabled.
-   - Local prompt injection classifier (TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4) computes `injection_score` ∈ `[0.0, 1.0]` when enabled.
+   - [Horizon Small](TRANSFORMER_EVALUATION.md) scores every original system, user and assistant message independently. The gateway keeps threat findings separate from redactable spans. It does not inspect combined conversation context.
    - Any failure or timeout in a required detector aborts forwarding immediately (fail closed).
 4. **Evaluate Policy**: `policies/` loads all enabled workspace policies in deterministic order (`priority ASC, created_at ASC, id ASC`) and enforces global precedence (`block` > `redact` > `allow`):
    - Any applicable `block` rule -> immediate `BLOCK`.
@@ -58,6 +58,14 @@ api/ ──► gateway/ ──► detection/
    - Otherwise forward clean/redacted prompt to `providers/` (`MockProvider` or `GroqProvider` using env-configured credentials).
    - If `inspect_response` is enabled, run PII + credential detection on provider output (failing closed on detector error); mask or block before returning an OpenAI-compatible response.
 6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
+
+## Required injection inspection
+
+Each application process verifies the pinned Horizon tokenizer and quantized ONNX weights, disables truncation, loads one CPU session and runs a readiness probe during startup. A missing, altered or unusable model prevents startup. There is no fallback classifier. Each inference uses one intra-op and one inter-op thread. No repository code is loaded.
+
+The classifier accepts 3–2,048 tokens including special tokens and at most 16,384 characters per message. A class-1 probability ≥0.5 yields a high-severity `PROMPT_INJECTION` finding with detector ID, confidence and message index. It has no matched text or character span. The tuple lives on `request.state.threat_findings` until request completion. A positive classification alone does not block or redact content.
+
+`SIEVE_INJECTION_CONCURRENCY` defaults to one request per process (range 1–4). Excess work fails immediately. `SIEVE_INJECTION_TIMEOUT_SECONDS` defaults to five seconds across the request's entire classifier pass. The application returns a sanitized 503 before provider invocation on overload, unsupported classifier input, timeout or inference failure. Native inference can outlive a cancelled or timed-out await. Its slot remains occupied until the worker finishes. Shutdown drains workers off the event loop.
 
 ## Local PII detection
 

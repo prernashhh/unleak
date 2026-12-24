@@ -1,0 +1,19 @@
+{
+  "horizon_revision": "e06f9626dc214338093993e1ac7a6bc687b1a555",
+  "horizon_threshold": 0.5,
+  "baseline_sha256": "f847535de0d444897b8c3a8656f943dba1b0e81f9190e4a262bd62e9ffb4f6fd",
+  "baseline_threshold": 0.72,
+  "token_limit": 2048,
+  "concurrency": 1,
+  "timeout_seconds": 5,
+  "repetitions": 5,
+  "bursts": 5,
+  "burst_size": 4,
+  "files": {
+    "app/detection/injection.py": "59e2cd4f5fe784f0aa55d88d8505c0900a7e26de2e6023c984b6d551418f3ed4",
+    "app/detection/onnx.py": "f3a7509acb9df9c4c3ac6b43b27804946ed16de4cbcee91b7474080f683e3238",
+    "app/detection/baseline.py": "2850a72cf75e8efd16903a28d83fa4bdc1c1c75dc4d11982c5ad9f302b234429",
+    "app/gateway/protection.py": "044635e13755b02135df4875218f3f357b58f39a47efd335330cd7c84239db7f",
+    "uv.lock": "0b59fa47bc4c396f308919c14bb5bfc859c22c57bae799530666aac5013e7f5d"
+  }
+}

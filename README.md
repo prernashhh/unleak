@@ -4,13 +4,14 @@
 
 Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
 
-**Current work**: Phase 3F detection refinement. Gateway forwarding remains mock-only. The [synthetic evaluation](docs/PROTECTION_EVALUATION.md) shows remaining held-out recall gaps.
+**Current work**: [Phase 4E final held-out evaluation](docs/TRANSFORMER_EVALUATION.md). The gateway records threat findings in request memory only. Policy enforcement is pending and forwarding remains mock-only.
 
 ## Linux backend development
 
-Use Docker Compose v2.24+ with Linux containers. Stop any native server using port 8000 first. From the repository root, start the backend and check its health.
+Use Docker Compose v2.24+ with Linux containers. Stop any native server using port 8000 first. From the repository root, prepare the pinned Horizon files on the host with Python 3.12, then start the backend. The preparation command downloads missing files (289 MiB) and verifies their digests. The application requires both files at startup and never downloads them.
 
 ```sh
+python backend/evaluate_transformers.py fetch-horizon
 docker compose up -d --build --wait backend
 curl http://127.0.0.1:8000/health
 ```

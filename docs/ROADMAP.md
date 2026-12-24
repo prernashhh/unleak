@@ -8,7 +8,7 @@
 | 1 | Project foundation | Completed |
 | 2 | Gateway engine | In progress |
 | 3 | Data protection | Completed on original synthetic criteria |
-| 4 | Threat detection | Pending |
+| 4 | Threat detection | Completed on synthetic criteria |
 | 5 | Policy enforcement | Pending |
 | 6 | Product interface | Pending |
 | 7 | Security and reliability | Pending |
@@ -52,10 +52,11 @@
 - **Acceptance Criteria**: Pytest suite achieves `100%` detection on the synthetic credential fixture set and `≥ 95%` recall on synthetic PII fixtures; redacted prompts replace spans with typed placeholders (`[REDACTED:<TYPE>]`) before provider forwarding; response inspection catches simulated provider leaks; simulated detector failures fail closed (`503`) without calling the provider.
 
 ## Phase 4: Threat Detection
-- [ ] Implement TF-IDF + Logistic Regression prompt injection baseline classifier (`Scikit-learn`)
-- [ ] Evaluate pretrained Hugging Face Transformer candidates on the synthetic benchmark before selecting a model
-- [ ] Enforce fail-closed behavior on required classifier load/inference failure or timeout
-- [ ] Create synthetic benign vs. prompt-injection evaluation dataset
+- [x] Phase 4A: Review public dataset licenses and prepare [240 synthetic labeled requests](INJECTION_DATASET.md) in 20 disjoint topics. Validate duplicates, class balance and deterministic 168/36/36 splits. Reserve test for final evaluation.
+- [x] Phase 4B: Train and verify the [local TF-IDF and logistic regression baseline](INJECTION_BASELINE.md). Validation F1 84.85%, false-positive rate 5.56%, warm CPU p95 1.55 ms.
+- [x] Phase 4C: [Compare two pinned CPU transformers with the baseline](TRANSFORMER_EVALUATION.md). Recommend Horizon Small for further evaluation (validation F1 94.12%, FPR 0%, p95 39.35 ms, peak RSS 622.8 MiB).
+- [x] Phase 4D: Integrate pinned offline Horizon Small at startup and inspect all request roles. Verify metadata-only findings, bounded CPU concurrency, timeout and cancellation behavior, fail-closed startup and request failures. Keep policy decisions deferred.
+- [x] Phase 4E: [Final frozen evaluation](TRANSFORMER_EVALUATION.md#phase-4e-final-held-out-results) on 36 held-out requests. Horizon F1 100%, FPR 0%, protected chat p95 56.55 ms. All synthetic criteria met. The split is now used. Burst capacity remains a deployment limitation.
 - **Acceptance Criteria**: Baseline TF-IDF + Logistic Regression model runs locally with zero network calls; transformer evaluation comparison report is recorded before selection; selected classifier achieves `≥ 85%` F1 and `≤ 10%` false-positive rate on the synthetic evaluation benchmark with p95 latency `< 150 ms` on CPU (or documented hardware baseline); classifier failures fail closed in Pytest.
 
 ## Phase 5: Policy Enforcement

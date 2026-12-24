@@ -72,7 +72,12 @@ async def chat_completions(
 ) -> ChatCompletionResponse:
     try:
         provider = await run_in_threadpool(resolve_provider, session, identity.workspace_id, body.model)
-        return await protected_chat(provider, body, request.app.state.settings.provider_timeout_seconds)
+        response, threats = await protected_chat(
+            provider, body, request.app.state.settings.provider_timeout_seconds,
+            request.app.state.injection_scanner,
+        )
+        request.state.threat_findings = threats
+        return response
     except (InspectionFailed, RedactionFailed):
         raise GatewayError(503, ErrorDetail(
             type="server_error", code="inspection_failed", message="Data protection unavailable."
