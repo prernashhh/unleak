@@ -64,10 +64,13 @@ def test_engine(test_database_url: str) -> Generator[Engine, None, None]:
 @pytest.fixture()
 def db_session(test_engine: Engine) -> Generator[Session, None, None]:
     """Provide a transactional PostgreSQL session that always rolls back after each test."""
-    session_factory = create_session_factory(test_engine)
-    session = session_factory()
-    try:
-        yield session
-    finally:
-        session.rollback()
-        session.close()
+    # Endpoint commits release savepoints without committing test fixtures.
+    with test_engine.connect() as connection:
+        outer = connection.begin()
+        try:
+            with create_session_factory(test_engine)(
+                bind=connection, join_transaction_mode="create_savepoint",
+            ) as session:
+                yield session
+        finally:
+            outer.rollback()

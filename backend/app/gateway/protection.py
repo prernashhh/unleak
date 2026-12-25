@@ -198,15 +198,20 @@ async def inspect_request(
         }
         raise
 
-    threats: tuple[Finding, ...] = ()
-    if any(p.config.injection.enabled for p in enabled_policies):
+    scores: tuple[Finding, ...] = ()
+    thresholds = [
+        p.config.injection.threshold for p in enabled_policies if p.config.injection.enabled
+    ]
+    if thresholds:
         inj_start = perf_counter()
         if scanner is None:
             trace.stages["request_injection"] = {"status": "error", "duration_ms": 0}
             raise InspectionFailed("Required classifier unavailable")
         try:
-            threats = await scanner.inspect(source)
-            trace.threat_findings = threats
+            scores = await scanner.score_all(source)
+            # Only report messages matching at least one active rule as threats.
+            minimum = min(thresholds)
+            trace.threat_findings = tuple(f for f in scores if f.confidence >= minimum)
             trace.stages["request_injection"] = {
                 "status": "ok",
                 "duration_ms": _elapsed_ms(inj_start),
@@ -220,7 +225,7 @@ async def inspect_request(
 
     req_policy_start = perf_counter()
     request_decision = evaluate_policies(
-        workspace_id, policies, (*req_content_findings, *threats), direction="request"
+        workspace_id, policies, (*req_content_findings, *scores), direction="request"
     )
     trace.request_decision = request_decision
     trace.stages["request_policy"] = {

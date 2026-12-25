@@ -3,40 +3,17 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_local_console_workspace
-from app.api.errors import GatewayError
+from app.api.errors import ConsoleValidationRoute, GatewayError, invalid_parameters
 from app.audit import queries
 from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail
 
 
-def _invalid_parameters() -> GatewayError:
-    return GatewayError(422, ErrorDetail(
-        type="invalid_request_error", code="invalid_parameters", message="Invalid request parameters."
-    ))
-
-
-class ConsoleReadRoute(APIRoute):
-    """Prevent FastAPI validation errors from echoing arbitrary filter values."""
-
-    def get_route_handler(self):
-        handler = super().get_route_handler()
-
-        async def sanitized(request: Request):
-            try:
-                return await handler(request)
-            except RequestValidationError:
-                raise _invalid_parameters() from None
-
-        return sanitized
-
-
-router = APIRouter(prefix="/api/v1", tags=["audit"], route_class=ConsoleReadRoute)
+router = APIRouter(prefix="/api/v1", tags=["audit"], route_class=ConsoleValidationRoute)
 WorkspaceId = Annotated[UUID, Depends(require_local_console_workspace)]
 Database = Annotated[Session, Depends(get_db_session)]
 
@@ -52,7 +29,7 @@ def requests(
     workspace_id: WorkspaceId, session: Database, filters: Annotated[queries.RequestFilters, Query()]
 ) -> queries.RequestPage:
     if filters.start and filters.end and filters.start >= filters.end:
-        raise _invalid_parameters()
+        raise invalid_parameters()
     return queries.list_requests(session, workspace_id, filters)
 
 

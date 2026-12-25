@@ -29,12 +29,13 @@ class InjectionDetector:
             safe, injection = self.logits(message.get_secret_value())
             if not math.isfinite(safe) or not math.isfinite(injection):
                 raise InspectionFailed("Invalid model output")
-            # Inclusive class-1 softmax threshold of 0.5, exactly as evaluated.
-            if injection >= safe:
-                findings.append(Finding(
-                    detector=self.name, category="PROMPT_INJECTION", severity="high",
-                    confidence=1 / (1 + math.exp(safe - injection)), message_index=index,
-                ))
+            # Stable class-1 softmax, including the low scores needed by stricter policies.
+            ratio = math.exp(-abs(injection - safe))
+            confidence = (1.0 if injection >= safe else ratio) / (1.0 + ratio)
+            findings.append(Finding(
+                detector=self.name, category="PROMPT_INJECTION", severity="high",
+                confidence=confidence, message_index=index,
+            ))
         return findings
 
 
@@ -54,6 +55,11 @@ class InjectionScanner:
         self.pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="horizon")
 
     async def inspect(self, source: DetectionInput) -> tuple[Finding, ...]:
+        """Standalone classification retains the evaluated inclusive 0.50 threshold."""
+        return tuple(f for f in await self.score_all(source) if f.confidence >= 0.50)
+
+    async def score_all(self, source: DetectionInput) -> tuple[Finding, ...]:
+        """Return one validated score per message for workspace policy evaluation."""
         if not self.slots.acquire(blocking=False):
             raise InspectionFailed("Classifier busy")
         try:
@@ -65,9 +71,14 @@ class InjectionScanner:
         # slot until the underlying worker actually exits, with no backlog.
         job.add_done_callback(lambda _: self.slots.release())
         try:
-            return await asyncio.wait_for(asyncio.wrap_future(job), self.timeout)
+            scores = await asyncio.wait_for(asyncio.wrap_future(job), self.timeout)
         except TimeoutError:
             raise InspectionFailed("Classifier deadline exceeded") from None
+        if len(scores) != len(source.messages) or any(
+            score.message_index != index for index, score in enumerate(scores)
+        ):
+            raise InspectionFailed("Incomplete classifier output")
+        return scores
 
     def close(self):
         self.pool.shutdown(wait=True, cancel_futures=True)

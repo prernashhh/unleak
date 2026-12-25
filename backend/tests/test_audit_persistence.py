@@ -351,11 +351,12 @@ def test_fail_closed_before_forwarding_and_before_releasing_response(client, db_
 
     # 2. Audit persistence failure after provider call -> 503, provider reply NOT released
     monkeypatch.setattr(chat_module, "ensure_audit_ready", lambda session: None)
-    monkeypatch.setattr(
-        chat_module,
-        "record_security_event",
-        lambda session, entry: (_ for _ in ()).throw(AuditPersistenceError("write failed")),
-    )
+    def fail_finalization(session, entry, *, finalize=False):
+        if finalize:
+            raise AuditPersistenceError("write failed")
+        return record_security_event(session, entry)
+
+    monkeypatch.setattr(chat_module, "record_security_event", fail_finalization)
     post_fail = client.post(
         PATH,
         json={"model": MODEL, "messages": [{"role": "user", "content": "Hello"}]},
@@ -364,7 +365,10 @@ def test_fail_closed_before_forwarding_and_before_releasing_response(client, db_
     assert post_fail.status_code == 503
     assert post_fail.json()["error"]["code"] == "audit_unavailable"
     assert "Sensitive provider reply" not in post_fail.text
-    assert _events_for(db_session, ws_id) == []
+    call.assert_awaited_once()
+    reservation, = _events_for(db_session, ws_id)
+    assert reservation.failure_reason == "audit_incomplete"
+    assert _findings_for(db_session, ws_id) == []
 
 
 def test_audit_workspace_isolation(client, db_session):

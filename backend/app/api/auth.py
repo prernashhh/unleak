@@ -1,20 +1,62 @@
 """Authentication and local-only console guards for API routes."""
 
 import ipaddress
+import re
 from uuid import UUID
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app.api.errors import GatewayError
+from app.api.errors import GatewayError, gateway_error_response
+from app.config import Settings
 from app.db.models import Workspace
 from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail
 from app.workspaces.keys import GatewayIdentity, authenticate
 
 _FORWARDED_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host")
+_LOCAL_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?")
+
+
+class ConsoleBoundary:
+    """Validate console authorities before CORS, body parsing and route execution."""
+
+    def __init__(self, app: ASGIApp, settings: Settings):
+        self.app = app
+        names = ("localhost", "127.0.0.1", "[::1]")
+        self.hosts = {f"{name}:{settings.port}" for name in names}
+        if settings.port in (80, 443):
+            self.hosts.update(names)
+        if settings.env == "test":
+            self.hosts.add("testserver")
+        self.origins = {
+            origin for origin in settings.cors_origins if _LOCAL_ORIGIN.fullmatch(origin)
+        }
+
+    def trusted(self, scope: Scope) -> bool:
+        headers = Headers(scope=scope)
+        hosts = headers.getlist("host")
+        if len(hosts) != 1 or hosts[0].lower() not in self.hosts:
+            return False
+        origins = headers.getlist("origin")
+        if not origins:
+            return "cross-site" not in headers.getlist("sec-fetch-site")
+        return len(origins) == 1 and origins[0] in self.origins
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith("/api/v1/") and not self.trusted(scope):
+            error = GatewayError(403, ErrorDetail(
+                type="authentication_error", code="untrusted_console_request",
+                message="Untrusted console request.",
+            ))
+            response = await gateway_error_response(Request(scope), error)
+            await response(scope, receive, send)
+            return
+        await self.app(scope, receive, send)
 
 
 def require_gateway_key(

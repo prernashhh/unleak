@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -26,15 +26,21 @@ class AuditPersistenceError(Exception):
     """Raised when required audit metadata cannot be persisted safely."""
 
 
+INCOMPLETE = "audit_incomplete"
+
+
 def ensure_audit_ready(session: Session) -> None:
-    """Verify the audit database session is active and writable before forwarding."""
+    """Reject inactive sessions. Only a committed reservation permits forwarding."""
+    if not session.is_active:
+        raise AuditPersistenceError("Audit session inactive.")
+
+
+def commit_audit(session: Session) -> None:
+    """End the transaction before crossing a provider or response boundary."""
     try:
-        if not session.is_active:
-            raise AuditPersistenceError("Audit session inactive.")
-        session.execute(text("SELECT 1"))
-    except AuditPersistenceError:
-        raise
+        session.commit()
     except Exception:
+        session.rollback()
         raise AuditPersistenceError("Security audit unavailable.") from None
 
 
@@ -140,8 +146,10 @@ def select_primary_policy_id(
     return decision.matched_policy_ids[0]
 
 
-def record_security_event(session: Session, entry: SecurityEventRecord) -> UUID:
-    """Persist one terminal security event and its normalized findings atomically."""
+def record_security_event(
+    session: Session, entry: SecurityEventRecord, *, finalize: bool = False,
+) -> UUID:
+    """Insert once or atomically complete a scoped reservation with its findings."""
     try:
         validated = SecurityEventRecord.model_validate(entry)
     except Exception:
@@ -152,15 +160,9 @@ def record_security_event(session: Session, entry: SecurityEventRecord) -> UUID:
     payload_timings["reason_codes"] = list(validated.reason_codes)
 
     now = datetime.now(UTC)
-    event_row = SecurityEvent(
-        id=validated.request_id,
-        workspace_id=validated.workspace_id,
-        api_key_id=validated.api_key_id,
+    metadata = dict(
         policy_id=validated.policy_id,
         matched_policy_ids=[str(pid) for pid in validated.matched_policy_ids],
-        source=validated.source,
-        provider_type=validated.provider_type,
-        model=validated.model,
         decision=validated.decision,
         prompt_char_count=validated.prompt_char_count,
         response_char_count=validated.response_char_count,
@@ -169,7 +171,6 @@ def record_security_event(session: Session, entry: SecurityEventRecord) -> UUID:
         latency_ms=validated.latency_ms,
         stage_timings=payload_timings,
         status_code=validated.status_code,
-        created_at=now,
     )
 
     finding_rows = [
@@ -189,7 +190,27 @@ def record_security_event(session: Session, entry: SecurityEventRecord) -> UUID:
 
     try:
         with session.begin_nested():
-            session.add(event_row)
+            if finalize:
+                result = session.execute(
+                    update(SecurityEvent)
+                    .where(
+                        SecurityEvent.id == validated.request_id,
+                        SecurityEvent.workspace_id == validated.workspace_id,
+                        SecurityEvent.api_key_id == validated.api_key_id,
+                        SecurityEvent.source == "gateway",
+                        SecurityEvent.failure_reason == INCOMPLETE,
+                    )
+                    .values(**metadata)
+                )
+                if result.rowcount != 1:
+                    raise AuditPersistenceError("Audit reservation unavailable.")
+            else:
+                session.add(SecurityEvent(
+                    id=validated.request_id, workspace_id=validated.workspace_id,
+                    api_key_id=validated.api_key_id, source=validated.source,
+                    provider_type=validated.provider_type, model=validated.model,
+                    created_at=now, **metadata,
+                ))
             if finding_rows:
                 session.add_all(finding_rows)
             session.flush()

@@ -13,7 +13,9 @@ from app.api.auth import require_gateway_key
 from app.api.errors import GatewayError
 from app.audit.schemas import AuditDecision, AuditFindingRecord, SecurityEventRecord
 from app.audit.service import (
+    INCOMPLETE,
     AuditPersistenceError,
+    commit_audit,
     ensure_audit_ready,
     record_security_event,
     select_primary_policy_id,
@@ -143,6 +145,7 @@ def _persist_terminal_event(
     session: Session,
     *,
     request_id: UUID,
+    reserved: bool,
     identity: GatewayIdentity,
     provider_type: str,
     model: str,
@@ -187,7 +190,8 @@ def _persist_terminal_event(
         status_code=status_code,
         findings=findings,
     )
-    record_security_event(session, entry)
+    record_security_event(session, entry, finalize=reserved)
+    commit_audit(session)
 
 
 def _audit_unavailable_error() -> GatewayError:
@@ -225,6 +229,21 @@ async def chat_completions(
     provider_type = settings.default_provider
     model = "unknown"
     prompt_char_count = 0
+    reserved = False
+
+    def reserve() -> None:
+        nonlocal reserved
+        ensure_audit_ready(session)
+        # A crash or ambiguous commit must leave a fail-closed record, never a retry job.
+        record_security_event(session, SecurityEventRecord(
+            request_id=request_id, workspace_id=identity.workspace_id,
+            api_key_id=identity.api_key_id, provider_type=provider_type, model=model,
+            decision="error", status_code=503, failure_reason=INCOMPLETE,
+            prompt_char_count=prompt_char_count, latency_ms=_elapsed_ms(request_started),
+            stage_timings={"stages": dict(trace.stages)},
+        ))
+        commit_audit(session)
+        reserved = True
 
     def record_and_raise(
         exc: GatewayError,
@@ -236,6 +255,7 @@ async def chat_completions(
             _persist_terminal_event(
                 session,
                 request_id=request_id,
+                reserved=reserved,
                 identity=identity,
                 provider_type=provider_type,
                 model=model,
@@ -292,7 +312,7 @@ async def chat_completions(
             workspace_id=identity.workspace_id,
             policies=policies,
             audit_trace=trace,
-            pre_forward_check=lambda: ensure_audit_ready(session),
+            pre_forward_check=reserve,
         )
         request.state.threat_findings = result.threat_findings
         request.state.request_decision = result.request_decision
@@ -306,6 +326,7 @@ async def chat_completions(
             _persist_terminal_event,
             session,
             request_id=request_id,
+            reserved=reserved,
             identity=identity,
             provider_type=provider_type,
             model=model,

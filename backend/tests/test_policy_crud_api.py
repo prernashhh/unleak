@@ -185,6 +185,80 @@ def test_policy_validation_rejects_invalid_inputs(seeded_env, payload):
     assert resp.status_code == 422
 
 
+@pytest.mark.parametrize("headers", [
+    {"Origin": "null"},
+    {"Origin": ""},
+    {"Origin": "http://localhost:5173.invalid"},
+    {"Origin": "http://localhost:5173/"},
+    {"Origin": "http://localhost:5174"},
+    {"Host": "localhost.invalid:8000"},
+    {"Host": "127.0.0.1:8001"},
+    {"Host": "localhost:8000@untrusted.invalid"},
+    {"Sec-Fetch-Site": "cross-site"},
+    [("Origin", "http://localhost:5173"), ("Origin", "null")],
+    [("Host", "localhost:8000"), ("Host", "untrusted.invalid")],
+])
+def test_console_boundary_precedes_body_parsing(seeded_env, headers):
+    client, *_ = seeded_env
+    for path in (POLICIES_PATH, "/api/v1/playground/inspect"):
+        response = client.post(path, headers=headers, content=b"{")
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "untrusted_console_request"
+    for path in ("/api/v1/overview", "/api/v1/requests", "/api/v1/events"):
+        assert client.get(path, headers=headers).status_code == 403
+
+
+def test_console_frontend_preflight_and_cli(seeded_env):
+    client, *_ = seeded_env
+    headers = {"Host": "127.0.0.1:8000", "Origin": "http://localhost:5173"}
+    preflight = {**headers, "Access-Control-Request-Method": "POST"}
+    assert client.options(POLICIES_PATH, headers=preflight).status_code == 200
+    assert client.options(POLICIES_PATH, headers={**preflight, "Origin": "null"}).status_code == 403
+    response = client.get(POLICIES_PATH, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == headers["Origin"]
+    for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000"):
+        assert client.get(POLICIES_PATH, headers={"Host": host}).status_code == 200
+
+
+def test_console_rejects_nonlocal_origins_even_if_cors_allows_them(db_session):
+    settings = Settings(env="test", cors_origins=["*", "null", "https://untrusted.invalid"])
+    app = create_app(settings)
+    app.dependency_overrides[get_db_session] = lambda: pytest.fail("unexpected database access")
+    client = TestClient(app)
+    for origin in settings.cors_origins:
+        assert client.get(POLICIES_PATH, headers={"Origin": origin}).status_code == 403
+
+
+def test_policy_errors_suppress_input_and_exception_text(seeded_env, monkeypatch):
+    from app.policies.configuration import PolicyConflictError
+
+    client, _, seeded, _, _ = seeded_env
+    marker = "private-fixture@example.org"
+    path = f"{POLICIES_PATH}/{seeded.default_policy.id}"
+    responses = [
+        client.post(POLICIES_PATH, json={marker: marker}),
+        client.put(path, json={"name": marker, "pii": {"action": marker}}),
+        client.patch(path, json={"name": marker, "priority": None}),
+        client.get(POLICIES_PATH, params={"enabled_only": marker}),
+        client.get(f"{POLICIES_PATH}/{marker}"),
+        client.post(POLICIES_PATH, content="{", headers={"Content-Type": "application/json"}),
+    ]
+    for response in responses:
+        assert response.status_code == 422
+        assert response.json() == {"error": {
+            "type": "invalid_request_error", "code": "invalid_parameters",
+            "message": "Invalid request parameters.", "param": None,
+        }}
+
+    def conflict(*args):
+        raise PolicyConflictError(marker)
+
+    monkeypatch.setattr("app.api.policies.create_workspace_policy", conflict)
+    response = client.post(POLICIES_PATH, json={"name": "synthetic"})
+    assert response.status_code == 409 and marker not in response.text
+
+
 def test_prevents_leaving_required_inspection_policies_unusable(seeded_env, monkeypatch):
     client, _, seeded, gateway_token, _ = seeded_env
     baseline_id = seeded.default_policy.id

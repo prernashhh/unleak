@@ -14,7 +14,7 @@ from app.api.chat import _audit_unavailable_error, _elapsed_ms, _load_workspace_
 from app.api.errors import GatewayError
 from app.audit.queries import StageTiming
 from app.audit.schemas import AuditFindingRecord, SecurityEventRecord
-from app.audit.service import record_security_event, select_primary_policy_id, summarize_findings
+from app.audit.service import commit_audit, record_security_event, select_primary_policy_id, summarize_findings
 from app.db.session import get_db_session
 from app.detection.schemas import DetectionInput
 from app.gateway.protection import AuditTrace, PolicyBlockedError, inspect_request
@@ -109,6 +109,7 @@ async def inspect(
             findings=findings,
         )
         await run_in_threadpool(record_security_event, session, event)
+        await run_in_threadpool(commit_audit, session)
     except Exception:
         raise _audit_unavailable_error() from None
     if error:

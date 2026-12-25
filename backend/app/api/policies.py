@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_local_console_workspace
-from app.api.errors import GatewayError
+from app.api.errors import ConsoleValidationRoute, GatewayError
 from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail, ErrorResponse
 from app.policies.configuration import (
@@ -22,7 +22,7 @@ from app.policies.configuration import (
 )
 from app.policies.schemas import PolicyConfig, PolicyUpdate, StoredPolicy
 
-router = APIRouter(prefix="/api/v1/policies", tags=["policies"])
+router = APIRouter(prefix="/api/v1/policies", tags=["policies"], route_class=ConsoleValidationRoute)
 
 
 def _not_found() -> GatewayError:
@@ -36,13 +36,13 @@ def _not_found() -> GatewayError:
     )
 
 
-def _conflict(message: str) -> GatewayError:
+def _conflict() -> GatewayError:
     return GatewayError(
         409,
         ErrorDetail(
             type="policy_error",
             code="policy_conflict",
-            message=message,
+            message="Policy change conflicts with the workspace configuration.",
         ),
     )
 
@@ -60,8 +60,8 @@ async def create_policy_endpoint(
 ) -> StoredPolicy:
     try:
         return await run_in_threadpool(create_workspace_policy, session, workspace_id, body)
-    except PolicyConflictError as exc:
-        raise _conflict(str(exc)) from None
+    except PolicyConflictError:
+        raise _conflict() from None
 
 
 @router.get(
@@ -108,8 +108,8 @@ async def replace_policy_endpoint(
         return await run_in_threadpool(update_workspace_policy, session, workspace_id, policy_id, body)
     except PolicyNotFoundError:
         raise _not_found() from None
-    except (PolicyConflictError, UnusablePolicySetError) as exc:
-        raise _conflict(str(exc)) from None
+    except (PolicyConflictError, UnusablePolicySetError):
+        raise _conflict() from None
 
 
 @router.patch(
@@ -127,8 +127,8 @@ async def patch_policy_endpoint(
         return await run_in_threadpool(update_workspace_policy, session, workspace_id, policy_id, body)
     except PolicyNotFoundError:
         raise _not_found() from None
-    except (PolicyConflictError, UnusablePolicySetError) as exc:
-        raise _conflict(str(exc)) from None
+    except (PolicyConflictError, UnusablePolicySetError):
+        raise _conflict() from None
 
 
 @router.delete(
@@ -145,6 +145,6 @@ async def delete_policy_endpoint(
         await run_in_threadpool(delete_workspace_policy, session, workspace_id, policy_id)
     except PolicyNotFoundError:
         raise _not_found() from None
-    except UnusablePolicySetError as exc:
-        raise _conflict(str(exc)) from None
+    except UnusablePolicySetError:
+        raise _conflict() from None
     return Response(status_code=204)

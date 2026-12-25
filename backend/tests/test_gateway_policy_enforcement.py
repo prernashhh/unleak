@@ -1,13 +1,15 @@
 """Phase 5C integration tests for gateway policy enforcement."""
 
+import math
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.config import Settings
-from app.db.models import Policy, ProviderConfig, Workspace
+from app.db.models import DetectionFinding, Policy, ProviderConfig, SecurityEvent, Workspace
 from app.db.seed import seed_default_workspace
 from app.db.session import get_db_session
 from app.detection import injection
@@ -55,6 +57,62 @@ def make_workspace(
         create_policy(session, workspace.id, policy)
     _, token = create_key(session, workspace.id, "policy-key", PEPPER)
     return workspace.id, {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.parametrize(("threshold", "logit", "blocked"), [
+    (0.0, -1000.0, True),
+    (0.4, -0.5, False),
+    (0.4, math.log(2 / 3), True),
+    (0.4, -0.2, True),
+    (0.5, -0.2, False),
+    (0.5, 0.0, True),
+    (0.8, 1.0, False),
+    (1.0, 1000.0, True),
+])
+def test_classifier_threshold_and_audit(client, db_session, monkeypatch, threshold, logit, blocked):
+    workspace, headers = make_workspace(db_session, policies=(
+        PolicyConfig(name="threshold", injection={"threshold": threshold}),
+    ))
+    detector = client.app.state.injection_scanner.service._registry.resolve("injection")
+    monkeypatch.setattr(detector, "logits", lambda _: (0.0, logit))
+    response = client.post(PATH, json=CLEAN_BODY, headers=headers)
+    assert response.status_code == (403 if blocked else 200)
+    event = db_session.scalars(select(SecurityEvent).where(SecurityEvent.workspace_id == workspace)).one()
+    findings = list(db_session.scalars(select(DetectionFinding).where(
+        DetectionFinding.workspace_id == workspace, DetectionFinding.stage == "request_injection",
+    )))
+    if blocked:
+        assert len(findings) == 1 and findings[0].action_taken == "blocked"
+        assert event.injection_score == findings[0].confidence >= threshold
+    else:
+        assert not findings and event.injection_score is None
+
+
+def test_low_score_block_beats_earlier_allow(client, db_session, monkeypatch):
+    workspace, headers = make_workspace(db_session, policies=(
+        PolicyConfig(name="block", priority=10, injection={"threshold": 0.4}),
+        PolicyConfig(name="allow", priority=1, injection={"threshold": 0.2, "action": "allow"}),
+    ))
+    detector = client.app.state.injection_scanner.service._registry.resolve("injection")
+    logits = iter([(0.0, -4.0), (0.0, -0.2)])
+    monkeypatch.setattr(detector, "logits", lambda _: next(logits))
+    body = {**CLEAN_BODY, "messages": CLEAN_BODY["messages"] * 2}
+    assert client.post(PATH, json=body, headers=headers).status_code == 403
+    event = db_session.scalars(select(SecurityEvent).where(SecurityEvent.workspace_id == workspace)).one()
+    assert event.stage_timings["reason_codes"] == ["injection_allow", "injection_block"]
+    assert 0.4 < event.injection_score < 0.5
+
+
+def test_missing_classifier_score_fails_closed(client, db_session, monkeypatch):
+    _, headers = make_workspace(db_session, policies=(PolicyConfig(name="default"),))
+    detector = client.app.state.injection_scanner.service._registry.resolve("injection")
+    monkeypatch.setattr(detector, "detect", lambda _: [])
+    provider = AsyncMock()
+    monkeypatch.setattr(MockProvider, "complete", provider)
+    response = client.post(PATH, json=CLEAN_BODY, headers=headers)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "inspection_failed"
+    provider.assert_not_called()
 
 
 def test_default_seeded_policy_enforces_allow_redact_and_block(client, db_session, monkeypatch, caplog):

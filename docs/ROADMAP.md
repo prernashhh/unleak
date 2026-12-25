@@ -72,6 +72,40 @@
 - [x] Phase 5D.4: Local-only `POST /api/v1/playground/inspect` accepts a single JSON `prompt` under gateway byte and content limits. Runs the workspace request checkpoint without a provider. Returns decision, reasons, matched policy IDs, findings and timings. Only redactions include a non-cacheable preview with category placeholders and all surrounding characters masked. Requests shows metadata under `source=playground`, excluded from Overview. Linux backend suite passed all 359 tests.
 - **Acceptance Criteria**: Multi-policy deterministic ordering and `block` > `redact` > `allow` precedence pass exhaustive unit tests; adversarial Pytest assertions confirm zero raw prompts, raw responses, sensitive previews, unkeyed prompt hashes, or fake credentials appear anywhere in `security_events`, `detection_findings`, or structured logs; workspace isolation tests pass across 2+ test workspaces.
 
+### Phase 5E — End-to-end security verification
+
+- [x] Audited the mock-only path with synthetic fixtures and isolated PostgreSQL. Initial Linux Docker Pytest on 2026-12-26 produced **362 passed, 5 failed** in 33.21s. See Phase 5E.1 for follow-up results.
+- Passing checks include gateway authentication and workspace isolation, request and response rules, detector failures, timeouts, oversized bodies and masked Playground output. Overlapping policy writers serialized. An in-flight response used its original snapshot and the next request applied the committed policy. Immediate retroactive enforcement was not assumed.
+
+| Severity | Observation | Affected files under `backend/app/` and proposed fix |
+|---|---|---|
+| High | Forced final commit failure left no event but the client received 200. | `db/session.py`, `api/chat.py`, `api/playground.py` — finish the transaction before sending response bytes and return sanitized 503 on failure. |
+| High | A read-only transaction passed the readiness probe. The mock ran once before audit failure returned 503. | `audit/service.py`, `api/chat.py` — require a durable metadata-only reservation before forwarding and finalize it once. Define recovery for interrupted requests before changing the event lifecycle. |
+| High | A configured 0.40 block threshold allowed a synthetic score near 0.45 because the detector drops scores below 0.50. | `detection/injection.py`, `policies/schemas.py`, `policies/evaluation.py` — pass scores through for policy comparison while preserving the evaluated 0.50 default. |
+| Medium | A local console GET with an untrusted Origin returned 200. CORS withheld read permission. Cross-origin browser data access was not demonstrated. | `api/auth.py`, `main.py` — check supplied origins against trusted console origins and validate Host. Preserve local non-browser access. |
+| Medium | Policy validation echoed a synthetic email from an unknown field in a 422 response. | `api/policies.py` — use sanitized validation errors as in `api/requests.py`. |
+
+### Phase 5E.1 — Audit durability
+
+- [x] Resolved the first two high-severity findings. Commit a metadata-only gateway event before dispatch, release the transaction during inference, then atomically finalize the same scoped row and findings before returning the response. Playground commits before preview release. Persistence failures return sanitized `503 audit_unavailable`.
+- Reservations use existing `decision=error`, `status_code=503` and `failure_reason=audit_incomplete` fields. Interrupted runs retain this marker for review. Provider execution may already have occurred, so never replay a reservation. Duplicate internal IDs fail closed. Separate client submissions receive new IDs.
+- Linux Docker Pytest with isolated PostgreSQL returned **367 passed, 3 failed** in 37.47s. Remaining sign-off blockers are sub-0.50 injection thresholds, browser Origin checks and policy validation echoes. External forwarding remains disabled.
+
+### Phase 5E.2 — Injection thresholds
+
+- [x] Pass every validated message score to policy evaluation. Enabled rules use inclusive thresholds from 0 to 1, defaulting to 0.50. Only matching messages produce threat findings. Missing scores fail closed.
+- Linux Docker Pytest returned **378 passed, 2 failed** in 43.70s. The unchanged 0.40 regression and ten new boundary, precedence, audit and failure cases passed. Console Origin enforcement and policy validation echoes remain open. External forwarding remains disabled.
+
+### Phase 5E.3 — Local console and policy errors
+
+- [x] Validate console Host and Origin before CORS and request parsing. Require a single local Host on the configured API port and, when supplied, a single explicitly configured loopback browser origin. Reject null origins and cross-site browser requests missing Origin. Originless local CLI access retains existing loopback and workspace checks.
+- [x] Policy validation and conflict responses use fixed messages without submitted values, field paths or exception text. Both original Phase 5E regressions passed unchanged. Complete Linux Docker backend suite passed **394 tests in 31.50s**, including 14 new cases. External forwarding remains disabled and console authentication is still required before public deployment.
+
+### Phase 5E.4 — Final security verification
+
+- [x] Accepted for local mock-only development. All five original regressions passed unchanged. Linux Docker backend passed **394 tests in 36.49s**. Frontend lint and production build passed. Supplemental privacy checks passed across three events and four findings.
+- [ ] Follow up on Overview counting incomplete reservations before treating its metrics as terminal-only. External forwarding remains disabled. See [verification evidence and limitations](SECURITY_AUDIT.md).
+
 ## Phase 6: Product Interface
 - [ ] Configure Sieve visual tokens (`#C8F54A`, `#242B24`, `#FF794A`, `#F6F7ED`, `#B9D9FF`, `#FFFFFF`), `Space Grotesk`, `DM Sans`, and guardian mascot SVG
 - [ ] Build **Overview** page (illustrated welcome banner, 3 metrics, checkpoint visualization, recent events)

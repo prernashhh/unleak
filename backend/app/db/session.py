@@ -37,7 +37,8 @@ def get_db_session(request: Request) -> Generator[Session, None, None]:
     try:
         yield session
         try:
-            session.commit()
+            if session.in_transaction():
+                session.commit()
         except Exception:
             session.rollback()
             raise GatewayError(
@@ -53,7 +54,7 @@ def get_db_session(request: Request) -> Generator[Session, None, None]:
             session.rollback()
             raise
         try:
-            if session.is_active:
+            if session.is_active and session.in_transaction():
                 session.commit()
         except Exception:
             session.rollback()
