@@ -18,6 +18,8 @@ from app.detection.pii import PIIDetector
 from app.gateway.schemas import AssistantMessage, ChatChoice, ChatCompletionRequest, ChatCompletionResponse
 from app.gateway.service import complete_chat
 from app.main import create_app
+from app.policies.configuration import create_policy
+from app.policies.schemas import PolicyConfig
 from app.providers.errors import ProviderRateLimited, ProviderTimeout, ProviderUnavailable
 from app.providers.mock import MockProvider
 from app.workspaces.keys import create_key, revoke_key
@@ -39,7 +41,13 @@ def client(db_session, monkeypatch):
         yield session
 
 
-def provision(session, provider="mock", active=True, model=MODEL):
+def provision(
+    session,
+    provider="mock",
+    active=True,
+    model=MODEL,
+    policy: PolicyConfig | None = PolicyConfig(name="default-baseline"),
+):
     workspace = Workspace(name="Synthetic", slug=str(uuid4()))
     session.add(workspace)
     session.flush()
@@ -47,12 +55,22 @@ def provision(session, provider="mock", active=True, model=MODEL):
         session.add(ProviderConfig(
             workspace_id=workspace.id, provider_type=provider, default_model=model, is_active=active,
         ))
+    if policy is not None:
+        create_policy(session, workspace.id, policy)
     key_id, token = create_key(session, workspace.id, "synthetic", PEPPER)
     return workspace.id, key_id, {"Authorization": f"Bearer {token}"}
 
 
 def test_all_roles_inspected_before_provider(client, db_session, monkeypatch, caplog):
-    _, _, headers = provision(db_session)
+    _, _, headers = provision(
+        db_session,
+        policy=PolicyConfig(
+            name="inspect-all-roles",
+            credential={"action": "redact"},
+            pii={"action": "allow"},
+            injection={"action": "allow"},
+        ),
+    )
     seen = []
     findings = []
     original = injection.InjectionDetector.detect
@@ -135,7 +153,14 @@ def test_mock_completion_does_not_store_or_log_prompt(client, db_session, caplog
 
 
 def test_both_directions_redacted(client, db_session, monkeypatch, caplog):
-    _, _, headers = provision(db_session)
+    _, _, headers = provision(
+        db_session,
+        policy=PolicyConfig(
+            name="redact-both",
+            credential={"action": "redact"},
+            pii={"action": "redact"},
+        ),
+    )
     email = "synthetic@example.org"
     token = "ghp_" + "Z" * 36
     payload = {**BODY, "messages": [

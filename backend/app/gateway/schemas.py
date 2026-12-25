@@ -84,7 +84,13 @@ class ChatCompletionResponse(Contract):
 
 class ErrorDetail(Contract):
     message: str
-    type: Literal["invalid_request_error", "authentication_error", "server_error", "rate_limit_error"]
+    type: Literal[
+        "invalid_request_error",
+        "authentication_error",
+        "policy_error",
+        "server_error",
+        "rate_limit_error",
+    ]
     param: str | None = None
     code: str
 

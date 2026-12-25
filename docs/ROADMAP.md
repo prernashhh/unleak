@@ -9,7 +9,7 @@
 | 2 | Gateway engine | In progress |
 | 3 | Data protection | Completed on original synthetic criteria |
 | 4 | Threat detection | Completed on synthetic criteria |
-| 5 | Policy enforcement | Pending |
+| 5 | Policy enforcement | In progress |
 | 6 | Product interface | Pending |
 | 7 | Security and reliability | Pending |
 | 8 | Deployment | Pending |
@@ -60,7 +60,10 @@
 - **Acceptance Criteria**: Baseline TF-IDF + Logistic Regression model runs locally with zero network calls; transformer evaluation comparison report is recorded before selection; selected classifier achieves `≥ 85%` F1 and `≤ 10%` false-positive rate on the synthetic evaluation benchmark with p95 latency `< 150 ms` on CPU (or documented hardware baseline); classifier failures fail closed in Pytest.
 
 ## Phase 5: Policy Enforcement
-- [ ] Implement `policies/` CRUD API and deterministic multi-policy evaluation engine (`priority ASC, created_at ASC, id ASC`; precedence `block` > `redact` > `allow`)
+- [x] Phase 5A: Validate typed workspace policy configurations and category-specific actions. Seed enabled rules for credential blocking, PII redaction and injection blocking with response inspection enabled. Verify isolated storage and ordering.
+- [x] Phase 5B: Align the default injection threshold to 0.50 inclusive. Evaluate workspace policy snapshots in ascending priority, creation time and UUID order. Return typed decisions, ordered matches, reasons and applicable spans. Verify `block` > `redact` > `allow` and fail-closed handling.
+- [x] Phase 5C: Enforce enabled workspace policies in `POST /v1/chat/completions` across request and response inspection (`block` -> sanitized `403`, `redact` -> selective span replacement, `allow` -> pass; fail closed on missing/unusable policies or required detector failures; external forwarding remains disabled).
+- [ ] Implement policy CRUD API.
 - [ ] Implement `audit/` metadata-only persistence (`security_events` + `detection_findings`, zero raw prompts/responses/previews/unkeyed hashes)
 - [ ] Expose Overview metrics, Requests inspector, and Playground execution endpoints
 - **Acceptance Criteria**: Multi-policy deterministic ordering and `block` > `redact` > `allow` precedence pass exhaustive unit tests; adversarial Pytest assertions confirm zero raw prompts, raw responses, sensitive previews, unkeyed prompt hashes, or fake credentials appear anywhere in `security_events`, `detection_findings`, or structured logs; workspace isolation tests pass across 2+ test workspaces.

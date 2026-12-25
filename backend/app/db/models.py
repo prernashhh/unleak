@@ -217,7 +217,7 @@ class Policy(Base):
         Boolean, nullable=False, default=True, server_default=text("true")
     )
     injection_threshold: Mapped[float] = mapped_column(
-        Double, nullable=False, default=0.75, server_default=text("0.75")
+        Double, nullable=False, default=0.50, server_default=text("0.50")
     )
     injection_action: Mapped[str] = mapped_column(
         String(16), nullable=False, default="block", server_default=text("'block'")

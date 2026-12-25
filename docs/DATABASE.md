@@ -62,6 +62,10 @@ Non-secret upstream LLM provider selection and model defaults per workspace (pro
 ### 4. `policies`
 Deterministic inspection and enforcement rules per workspace. Multiple enabled policies are evaluated in deterministic order (`priority ASC, created_at ASC, id ASC`) with enforcement precedence `block` > `redact` > `allow`.
 
+Phase 5A accepts one rule per category and takes workspace identity from the caller outside the configuration payload. Priorities range from 0 to 2,147,483,647. An enabled policy requires at least one enabled rule. Only injection has a configurable confidence threshold. Phase 5B sets the default to Horizon's inclusive 0.50 finding cutoff. Lower thresholds cannot recover scores the detector did not emit. Nonempty custom patterns are unsupported. Reseeding preserves existing policy settings.
+
+Migration `d1f50d78ab02` changes the server default and updates rows matching the original seed name, description, settings and unchanged timestamps. Review customized baselines separately. Downgrade restores only the server default to avoid overwriting explicit thresholds.
+
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | `PK` | |
@@ -75,7 +79,7 @@ Deterministic inspection and enforcement rules per workspace. Multiple enabled p
 | `detect_credentials` | `BOOLEAN` | `NOT NULL, DEFAULT true` | Toggle Regex secret check |
 | `credential_action` | `VARCHAR(16)` | `NOT NULL, DEFAULT 'block'` | `block` \| `redact` |
 | `detect_injection` | `BOOLEAN` | `NOT NULL, DEFAULT true` | Toggle local ML classifier |
-| `injection_threshold` | `DOUBLE PRECISION` | `NOT NULL, DEFAULT 0.75` | Range `0.0`–`1.0` |
+| `injection_threshold` | `DOUBLE PRECISION` | `NOT NULL, DEFAULT 0.50` | Range `0.0`–`1.0` |
 | `injection_action` | `VARCHAR(16)` | `NOT NULL, DEFAULT 'block'` | `allow` \| `block` |
 | `inspect_response` | `BOOLEAN` | `NOT NULL, DEFAULT true` | Scan provider output |
 | `custom_patterns` | `JSONB` | `NOT NULL, DEFAULT '[]'` | Bounded custom regex/keyword rules |

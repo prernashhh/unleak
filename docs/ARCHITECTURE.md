@@ -59,6 +59,12 @@ api/ ──► gateway/ ──► detection/
    - If `inspect_response` is enabled, run PII + credential detection on provider output (failing closed on detector error); mask or block before returning an OpenAI-compatible response.
 6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
 
+## Policy evaluation
+
+`evaluate_policies` takes a trusted workspace ID, a snapshot of stored policies and validated findings. It performs no I/O. A missing or unusable required policy set, mismatched workspace, duplicate policy ID or malformed input produces a block with a failure reason and no attributed IDs. Response evaluation requires an enabled response inspection policy with a credential or PII rule.
+
+For a usable snapshot, disabled rules are skipped and no match means allow. Attribution includes all matching policies in deterministic order, even when a stronger action wins. Only a redact decision carries matching span findings. The redactor checks bounds against the original messages. `POST /v1/chat/completions` enforces request and response decisions, returning a sanitized `403 policy_blocked` response on block and redacting only applicable spans on redact.
+
 ## Required injection inspection
 
 Each application process verifies the pinned Horizon tokenizer and quantized ONNX weights, disables truncation, loads one CPU session and runs a readiness probe during startup. A missing, altered or unusable model prevents startup. There is no fallback classifier. Each inference uses one intra-op and one inter-op thread. No repository code is loaded.

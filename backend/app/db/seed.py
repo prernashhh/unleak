@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db.models import Policy, ProviderConfig, Workspace
 from app.db.session import create_engine_from_settings, create_session_factory
+from app.policies.configuration import create_policy
+from app.policies.schemas import PolicyConfig
 
 DEFAULT_POLICY_NAME = "default-baseline"
 
@@ -79,15 +81,13 @@ def seed_default_workspace(
     )
     created_policy = False
     if default_policy is None:
-        default_policy = Policy(
-            workspace_id=workspace.id,
-            name=DEFAULT_POLICY_NAME,
-            description="Baseline local guardrails for PII redaction, credential blocking, and injection screening.",
-            is_enabled=True,
-            priority=100,
+        default_policy = create_policy(
+            session, workspace.id,
+            PolicyConfig(
+                name=DEFAULT_POLICY_NAME,
+                description="Baseline local guardrails for PII redaction, credential blocking, and injection screening.",
+            ),
         )
-        session.add(default_policy)
-        session.flush()
         created_policy = True
 
     return SeedResult(
