@@ -23,7 +23,7 @@ api/ ──► gateway/ ──► detection/
 
 | Module | Responsibility | Forbidden |
 | :--- | :--- | :--- |
-| `api/` | FastAPI routers (`/health`, `/v1/chat/completions`, `/api/v1/workspaces`, `/api/v1/policies`, `/api/v1/events`, `/api/v1/playground`), mandatory gateway key auth dependency, HTTP mapping | Business logic, direct SQL queries |
+| `api/` | FastAPI routers (`/health`, `/v1/chat/completions`, `/api/v1/workspaces`, `/api/v1/policies`, `/api/v1/events`, `/api/v1/playground`), mandatory gateway key auth dependency, local-only console guards, HTTP mapping | Business logic, direct SQL queries |
 | `workspaces/` | Single seeded local workspace management (initially), gateway API key creation/revocation, cryptographic key hashing & verification | Accessing LLM providers |
 | `gateway/` | Orchestrates the 5-stage checkpoint pipeline, validates OpenAI-compatible non-streaming text requests (rejecting streaming/tools/multimodal), handles `playground` vs `gateway` execution | Direct DB session management outside UoW/audit service |
 | `detection/` | Local Presidio, credential regex and Horizon Small inspection. Outputs normalized `Finding` objects and propagates failures. TF-IDF remains benchmark-only. | Persisting logs, mutating policies |

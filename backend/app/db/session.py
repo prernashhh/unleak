@@ -6,7 +6,9 @@ from fastapi import Request
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.errors import GatewayError
 from app.config import Settings, get_settings
+from app.gateway.schemas import ErrorDetail
 
 
 def create_engine_from_settings(settings: Settings | None = None) -> Engine:
@@ -34,7 +36,36 @@ def get_db_session(request: Request) -> Generator[Session, None, None]:
     session = session_factory()
     try:
         yield session
-        session.commit()
+        try:
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise GatewayError(
+                503,
+                ErrorDetail(
+                    type="server_error",
+                    code="audit_unavailable",
+                    message="Security audit unavailable.",
+                ),
+            ) from None
+    except GatewayError as exc:
+        if exc.body.error.code == "audit_unavailable":
+            session.rollback()
+            raise
+        try:
+            if session.is_active:
+                session.commit()
+        except Exception:
+            session.rollback()
+            raise GatewayError(
+                503,
+                ErrorDetail(
+                    type="server_error",
+                    code="audit_unavailable",
+                    message="Security audit unavailable.",
+                ),
+            ) from None
+        raise
     except Exception:
         session.rollback()
         raise

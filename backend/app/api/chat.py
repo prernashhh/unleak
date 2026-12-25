@@ -1,6 +1,8 @@
-"""Authenticated chat completions with deterministic policy enforcement."""
+"""Authenticated chat completions with deterministic policy enforcement and audit."""
 
-from uuid import UUID
+from time import perf_counter
+from typing import Any
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
@@ -9,9 +11,17 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import require_gateway_key
 from app.api.errors import GatewayError
+from app.audit.schemas import AuditDecision, AuditFindingRecord, SecurityEventRecord
+from app.audit.service import (
+    AuditPersistenceError,
+    ensure_audit_ready,
+    record_security_event,
+    select_primary_policy_id,
+    summarize_findings,
+)
 from app.db.session import get_db_session
 from app.detection.service import InspectionFailed
-from app.gateway.protection import PolicyBlockedError, protected_chat
+from app.gateway.protection import AuditTrace, PolicyBlockedError, protected_chat
 from app.gateway.redaction import RedactionFailed
 from app.gateway.schemas import ChatCompletionRequest, ChatCompletionResponse, ErrorDetail, ErrorResponse
 from app.gateway.service import resolve_provider
@@ -24,6 +34,7 @@ from app.providers.errors import (
     ProviderTimeout,
     ProviderUnavailable,
 )
+from app.providers.mock import MockProvider
 from app.workspaces.keys import GatewayIdentity
 
 router = APIRouter()
@@ -39,10 +50,7 @@ def _load_workspace_policies(session: Session, workspace_id: UUID) -> list[Store
         ) from None
 
 
-async def parse_chat_request(
-    request: Request,
-    identity: GatewayIdentity = Depends(require_gateway_key),
-) -> ChatCompletionRequest:
+async def read_json_body(request: Request) -> bytearray:
     settings = request.app.state.settings
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise GatewayError(415, ErrorDetail(
@@ -57,6 +65,12 @@ async def parse_chat_request(
                 type="invalid_request_error", code="request_too_large", message="Request body too large."
             ))
         body.extend(chunk)
+    return body
+
+
+async def parse_chat_request(request: Request) -> ChatCompletionRequest:
+    body = await read_json_body(request)
+    settings = request.app.state.settings
     try:
         return ChatCompletionRequest.model_validate_json(body, context=settings)
     except ValidationError:
@@ -65,6 +79,126 @@ async def parse_chat_request(
             code="invalid_request",
             message="Expected non-streaming text chat with supported fields and limits only.",
         )) from None
+
+
+def _elapsed_ms(started: float) -> int:
+    return max(0, int((perf_counter() - started) * 1000))
+
+
+def _combine_decisions(
+    req_decision: PolicyDecision | None,
+    resp_decision: PolicyDecision | None,
+    policies: list[StoredPolicy],
+) -> tuple[AuditDecision, UUID | None, tuple[UUID, ...], tuple[str, ...]]:
+    matched_ids: list[UUID] = []
+    reason_codes: list[str] = []
+    for decision in (req_decision, resp_decision):
+        if decision is None:
+            continue
+        for pid in decision.matched_policy_ids:
+            if pid not in matched_ids:
+                matched_ids.append(pid)
+        for code in decision.reason_codes:
+            if code not in reason_codes:
+                reason_codes.append(code)
+
+    if (req_decision and req_decision.action == "block") or (
+        resp_decision and resp_decision.action == "block"
+    ):
+        action: AuditDecision = "block"
+        deciding = resp_decision if (resp_decision and resp_decision.action == "block") else req_decision
+    elif (req_decision and req_decision.action == "redact") or (
+        resp_decision and resp_decision.action == "redact"
+    ):
+        action = "redact"
+        deciding = resp_decision if (resp_decision and resp_decision.action == "redact") else req_decision
+    else:
+        action = "allow"
+        deciding = req_decision or resp_decision
+
+    primary_policy_id = select_primary_policy_id(deciding, policies)
+    return action, primary_policy_id, tuple(matched_ids), tuple(reason_codes)
+
+
+def _collect_audit_findings(
+    trace: AuditTrace,
+    policies: list[StoredPolicy],
+) -> tuple[AuditFindingRecord, ...]:
+    req_findings = summarize_findings(
+        (*trace.request_content_findings, *trace.threat_findings),
+        direction="request",
+        decision=trace.request_decision,
+        policies=policies,
+    )
+    resp_findings = summarize_findings(
+        trace.response_findings,
+        direction="response",
+        decision=trace.response_decision,
+        policies=policies,
+    )
+    return (*req_findings, *resp_findings)
+
+
+def _persist_terminal_event(
+    session: Session,
+    *,
+    request_id: UUID,
+    identity: GatewayIdentity,
+    provider_type: str,
+    model: str,
+    decision: AuditDecision,
+    status_code: int,
+    prompt_char_count: int,
+    response_char_count: int | None,
+    failure_reason: str | None,
+    latency_ms: int,
+    trace: AuditTrace,
+    policies: list[StoredPolicy],
+) -> None:
+    _, policy_id, matched_policy_ids, reason_codes = _combine_decisions(
+        trace.request_decision, trace.response_decision, policies
+    )
+    all_reason_codes = list(reason_codes)
+    if failure_reason and failure_reason not in all_reason_codes:
+        all_reason_codes.append(failure_reason)
+
+    injection_score = max(
+        (f.confidence for f in trace.threat_findings),
+        default=None,
+    )
+    findings = _collect_audit_findings(trace, policies)
+    entry = SecurityEventRecord(
+        request_id=request_id,
+        workspace_id=identity.workspace_id,
+        api_key_id=identity.api_key_id,
+        policy_id=policy_id,
+        matched_policy_ids=matched_policy_ids,
+        reason_codes=tuple(all_reason_codes),
+        source="gateway",
+        provider_type="mock" if provider_type == "mock" else "groq",
+        model=model[:120],
+        decision=decision,
+        prompt_char_count=prompt_char_count,
+        response_char_count=response_char_count,
+        injection_score=injection_score,
+        failure_reason=failure_reason[:64] if failure_reason else None,
+        latency_ms=latency_ms,
+        stage_timings={"stages": dict(trace.stages)},
+        status_code=status_code,
+        findings=findings,
+    )
+    record_security_event(session, entry)
+
+
+def _audit_unavailable_error() -> GatewayError:
+    return GatewayError(
+        503,
+        ErrorDetail(
+            type="server_error",
+            code="audit_unavailable",
+            message="Security audit unavailable.",
+        ),
+    )
 
 
 @router.post(
@@ -80,25 +214,114 @@ async def parse_chat_request(
 )
 async def chat_completions(
     request: Request,
-    body: ChatCompletionRequest = Depends(parse_chat_request),
     identity: GatewayIdentity = Depends(require_gateway_key),
     session: Session = Depends(get_db_session),
 ) -> ChatCompletionResponse:
+    request_started = perf_counter()
+    request_id = uuid4()
+    settings = request.app.state.settings
+    trace = AuditTrace()
+    policies: list[StoredPolicy] = []
+    provider_type = settings.default_provider
+    model = "unknown"
+    prompt_char_count = 0
+
+    def record_and_raise(
+        exc: GatewayError,
+        *,
+        decision: AuditDecision,
+        failure_reason: str,
+    ) -> GatewayError:
+        try:
+            _persist_terminal_event(
+                session,
+                request_id=request_id,
+                identity=identity,
+                provider_type=provider_type,
+                model=model,
+                decision=decision,
+                status_code=exc.status,
+                prompt_char_count=prompt_char_count,
+                response_char_count=None,
+                failure_reason=failure_reason,
+                latency_ms=_elapsed_ms(request_started),
+                trace=trace,
+                policies=policies,
+            )
+        except AuditPersistenceError:
+            return _audit_unavailable_error()
+        return exc
+
+    validation_start = perf_counter()
     try:
+        body = await parse_chat_request(request)
+        trace.stages["validation"] = {"status": "ok", "duration_ms": _elapsed_ms(validation_start)}
+    except GatewayError as exc:
+        trace.stages["validation"] = {"status": "error", "duration_ms": _elapsed_ms(validation_start)}
+        raise await run_in_threadpool(
+            record_and_raise,
+            exc,
+            decision="error",
+            failure_reason=exc.body.error.code,
+        ) from None
+
+    model = body.model
+    prompt_char_count = sum(len(m.content) for m in body.messages)
+
+    try:
+        provider_resolve_start = perf_counter()
         provider = await run_in_threadpool(resolve_provider, session, identity.workspace_id, body.model)
+        provider_type = "mock" if isinstance(provider, MockProvider) else "groq"
+        trace.stages["provider_resolution"] = {
+            "status": "ok",
+            "duration_ms": _elapsed_ms(provider_resolve_start),
+        }
+
+        policy_load_start = perf_counter()
         policies = await run_in_threadpool(_load_workspace_policies, session, identity.workspace_id)
+        trace.stages["policy_load"] = {
+            "status": "ok",
+            "duration_ms": _elapsed_ms(policy_load_start),
+        }
+
         result = await protected_chat(
             provider,
             body,
-            request.app.state.settings.provider_timeout_seconds,
+            settings.provider_timeout_seconds,
             request.app.state.injection_scanner,
             workspace_id=identity.workspace_id,
             policies=policies,
+            audit_trace=trace,
+            pre_forward_check=lambda: ensure_audit_ready(session),
         )
         request.state.threat_findings = result.threat_findings
         request.state.request_decision = result.request_decision
         request.state.response_decision = result.response_decision
+
+        final_decision, _, _, _ = _combine_decisions(
+            result.request_decision, result.response_decision, policies
+        )
+        response_char_count = sum(len(c.message.content) for c in result.response.choices)
+        await run_in_threadpool(
+            _persist_terminal_event,
+            session,
+            request_id=request_id,
+            identity=identity,
+            provider_type=provider_type,
+            model=model,
+            decision=final_decision,
+            status_code=200,
+            prompt_char_count=prompt_char_count,
+            response_char_count=response_char_count,
+            failure_reason=None,
+            latency_ms=_elapsed_ms(request_started),
+            trace=trace,
+            policies=policies,
+        )
+        request.state.audit_event_id = request_id
         return result.response
+    except AuditPersistenceError:
+        raise _audit_unavailable_error() from None
     except PolicyBlockedError as exc:
         request.state.policy_decision = exc.decision
         message = (
@@ -106,17 +329,30 @@ async def chat_completions(
             if exc.direction == "response"
             else "Request blocked by security policy."
         )
-        raise GatewayError(403, ErrorDetail(
-            type="policy_error",
-            code="policy_blocked",
-            message=message,
-        )) from None
+        reason = exc.decision.reason_codes[0] if exc.decision.reason_codes else "policy_blocked"
+        raise await run_in_threadpool(
+            record_and_raise,
+            GatewayError(403, ErrorDetail(type="policy_error", code="policy_blocked", message=message)),
+            decision="block",
+            failure_reason=reason,
+        ) from None
     except (InspectionFailed, RedactionFailed):
-        raise GatewayError(503, ErrorDetail(
-            type="server_error", code="inspection_failed", message="Data protection unavailable."
-        )) from None
+        raise await run_in_threadpool(
+            record_and_raise,
+            GatewayError(503, ErrorDetail(
+                type="server_error", code="inspection_failed", message="Data protection unavailable."
+            )),
+            decision="error",
+            failure_reason="inspection_failed",
+        ) from None
     except ProviderError as exc:
-        raise provider_error_response(exc) from None
+        gw_error = provider_error_response(exc)
+        raise await run_in_threadpool(
+            record_and_raise,
+            gw_error,
+            decision="error",
+            failure_reason=gw_error.body.error.code,
+        ) from None
 
 
 def provider_error_response(exc: ProviderError) -> GatewayError:

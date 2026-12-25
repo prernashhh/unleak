@@ -1,0 +1,157 @@
+"""Workspace-scoped read models for the local console."""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.audit.schemas import AuditDecision, AuditFindingRecord, AuditProviderType, AuditSource
+from app.db.models import DetectionFinding, SecurityEvent
+
+
+class Overview(BaseModel):
+    total_requests: int
+    redacted_requests: int
+    blocked_requests: int
+    average_latency_ms: float | None
+
+
+class RequestFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(default=1, ge=1, le=2_147_483_647)
+    page_size: int = Field(default=20, ge=1, le=100)
+    decision: AuditDecision | None = None
+    source: AuditSource | None = None
+    start: AwareDatetime | None = None
+    end: AwareDatetime | None = None
+
+
+class RequestSummary(BaseModel):
+    request_id: UUID = Field(validation_alias="id")
+    created_at: datetime
+    source: AuditSource
+    provider_type: AuditProviderType
+    decision: AuditDecision
+    latency_ms: int
+    status_code: int
+
+
+class RequestPage(BaseModel):
+    items: list[RequestSummary]
+    total: int
+    page: int
+    page_size: int
+
+
+class StageTiming(BaseModel):
+    status: Literal["ok", "error", "allow", "redact", "block"]
+    duration_ms: int = Field(strict=True, ge=0)
+
+
+class RequestDetail(RequestSummary):
+    prompt_char_count: int
+    response_char_count: int | None
+    injection_score: float | None
+    policy_id: UUID | None
+    matched_policy_ids: list[UUID]
+    stage_timings: dict[str, StageTiming]
+    findings: list[AuditFindingRecord]
+
+
+def overview(session: Session, workspace_id: UUID) -> Overview:
+    total, redacted, blocked, average = session.execute(
+        select(
+            func.count(),
+            func.count().filter(SecurityEvent.decision == "redact"),
+            func.count().filter(SecurityEvent.decision == "block"),
+            func.avg(SecurityEvent.latency_ms),
+        ).where(SecurityEvent.workspace_id == workspace_id, SecurityEvent.source == "gateway")
+    ).one()
+    return Overview(
+        total_requests=total,
+        redacted_requests=redacted,
+        blocked_requests=blocked,
+        average_latency_ms=average,
+    )
+
+
+def list_requests(session: Session, workspace_id: UUID, filters: RequestFilters) -> RequestPage:
+    conditions = [SecurityEvent.workspace_id == workspace_id]
+    if filters.decision:
+        conditions.append(SecurityEvent.decision == filters.decision)
+    if filters.source:
+        conditions.append(SecurityEvent.source == filters.source)
+    if filters.start:
+        conditions.append(SecurityEvent.created_at >= filters.start)
+    if filters.end:
+        conditions.append(SecurityEvent.created_at < filters.end)
+
+    total = session.scalar(select(func.count()).select_from(SecurityEvent).where(*conditions))
+    rows = session.execute(
+        select(
+            SecurityEvent.id, SecurityEvent.created_at, SecurityEvent.source,
+            SecurityEvent.provider_type, SecurityEvent.decision,
+            SecurityEvent.latency_ms, SecurityEvent.status_code,
+        )
+        .where(*conditions)
+        .order_by(SecurityEvent.created_at.desc(), SecurityEvent.id.desc())
+        .offset((filters.page - 1) * filters.page_size)
+        .limit(filters.page_size)
+    )
+    return RequestPage(
+        items=[RequestSummary.model_validate(row) for row in rows.mappings()],
+        total=total,
+        page=filters.page,
+        page_size=filters.page_size,
+    )
+
+
+def _timings(payload: dict) -> dict[str, StageTiming]:
+    # Project known stage metadata only. The JSON column also holds unrelated fields.
+    stages = payload.get("stages")
+    result = {}
+    if isinstance(stages, dict):
+        for name in (
+            "validation", "provider_resolution", "policy_load", "request_content",
+            "request_injection", "request_policy", "provider", "response_inspection",
+            "response_policy",
+        ):
+            if name in stages:
+                try:
+                    result[name] = StageTiming.model_validate(stages[name])
+                except ValidationError:
+                    continue
+    return result
+
+
+def request_detail(session: Session, workspace_id: UUID, request_id: UUID) -> RequestDetail | None:
+    event = session.scalar(select(SecurityEvent).where(
+        SecurityEvent.workspace_id == workspace_id, SecurityEvent.id == request_id,
+    ))
+    if event is None:
+        return None
+    findings = session.scalars(
+        select(DetectionFinding)
+        .where(DetectionFinding.workspace_id == workspace_id, DetectionFinding.event_id == request_id)
+        .order_by(DetectionFinding.stage, DetectionFinding.category, DetectionFinding.id)
+    )
+    return RequestDetail(
+        id=event.id,
+        created_at=event.created_at,
+        source=event.source,
+        provider_type=event.provider_type,
+        decision=event.decision,
+        latency_ms=event.latency_ms,
+        status_code=event.status_code,
+        prompt_char_count=event.prompt_char_count,
+        response_char_count=event.response_char_count,
+        injection_score=event.injection_score,
+        policy_id=event.policy_id,
+        matched_policy_ids=event.matched_policy_ids,
+        stage_timings=_timings(event.stage_timings),
+        findings=[AuditFindingRecord.model_validate(row, from_attributes=True) for row in findings],
+    )

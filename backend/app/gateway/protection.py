@@ -1,9 +1,10 @@
 """Policy-enforced local inspection on both sides of the mock provider call."""
 
 import asyncio
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from time import perf_counter
+from typing import Any, Literal
 from uuid import UUID
 
 from app.detection.credentials import CredentialDetector
@@ -30,6 +31,18 @@ class PolicyBlockedError(Exception):
     def __init__(self, direction: Literal["request", "response"], decision: PolicyDecision) -> None:
         self.direction = direction
         self.decision = decision
+
+
+@dataclass
+class AuditTrace:
+    """In-memory metadata-only trace collected across checkpoint stages."""
+
+    stages: dict[str, dict[str, Any]] = field(default_factory=dict)
+    request_content_findings: tuple[Finding, ...] = ()
+    threat_findings: tuple[Finding, ...] = ()
+    response_findings: tuple[Finding, ...] = ()
+    request_decision: PolicyDecision | None = None
+    response_decision: PolicyDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +95,10 @@ def _apply_response_redactions(
     return response
 
 
+def _elapsed_ms(started: float) -> int:
+    return max(0, int((perf_counter() - started) * 1000))
+
+
 async def protected_chat(
     provider: LLMProvider,
     request: ChatCompletionRequest,
@@ -90,8 +107,11 @@ async def protected_chat(
     *,
     workspace_id: UUID | None = None,
     policies: Sequence[StoredPolicy] | None = None,
+    audit_trace: AuditTrace | None = None,
+    pre_forward_check: Callable[[], None] | None = None,
 ) -> ProtectionResult:
     """Inspect, evaluate workspace policies, forward to provider, and enforce response rules."""
+    trace = audit_trace if audit_trace is not None else AuditTrace()
     source = DetectionInput(direction="request", messages=[m.content for m in request.messages])
 
     if workspace_id is None and policies is None:
@@ -113,57 +133,165 @@ async def protected_chat(
         return ProtectionResult(response=protected_response, threat_findings=threats)
 
     if workspace_id is None or policies is None:
-        raise PolicyBlockedError("request", PolicyDecision(action="block", reason_codes=("invalid_policy",)))
+        decision = PolicyDecision(action="block", reason_codes=("invalid_policy",))
+        trace.request_decision = decision
+        raise PolicyBlockedError("request", decision)
 
-    # Fail closed before running detectors or provider calls if policy sets are unusable.
-    preflight_req = evaluate_policies(workspace_id, policies, [], direction="request")
-    if preflight_req.action == "block":
-        raise PolicyBlockedError("request", preflight_req)
-    preflight_resp = evaluate_policies(workspace_id, policies, [], direction="response")
-    if preflight_resp.action == "block":
-        raise PolicyBlockedError("response", preflight_resp)
-
-    enabled_policies = [p for p in policies if p.config.is_enabled]
-    req_detectors = _required_content_detectors(enabled_policies)
-    req_content_findings = (
-        await asyncio.to_thread(inspect_content, source, req_detectors)
-        if req_detectors
-        else ()
-    )
-
-    threats: tuple[Finding, ...] = ()
-    if any(p.config.injection.enabled for p in enabled_policies):
-        if scanner is None:
-            raise InspectionFailed("Required classifier unavailable")
-        threats = await scanner.inspect(source)
-
-    request_decision = evaluate_policies(
-        workspace_id, policies, (*req_content_findings, *threats), direction="request"
-    )
-    if request_decision.action == "block":
-        raise PolicyBlockedError("request", request_decision)
-
+    request_decision = await inspect_request(source, workspace_id, policies, scanner, trace)
     sanitized_request = (
         await asyncio.to_thread(_apply_request_redactions, request, request_decision.redaction_findings)
         if request_decision.action == "redact"
         else request
     )
 
-    response = await complete_chat(provider, sanitized_request, timeout_seconds)
+    return await _forward_and_inspect(
+        provider, sanitized_request, timeout_seconds, workspace_id, policies, trace,
+        request_decision, pre_forward_check,
+    )
 
-    resp_policies = [p for p in enabled_policies if p.config.inspect_response]
+
+async def inspect_request(
+    source: DetectionInput,
+    workspace_id: UUID,
+    policies: Sequence[StoredPolicy],
+    scanner: InjectionScanner | None,
+    trace: AuditTrace,
+) -> PolicyDecision:
+    """Run the shared request checkpoint without resolving or invoking a provider."""
+    # Fail closed before running detectors or provider calls if policy sets are unusable.
+    policy_preflight_start = perf_counter()
+    preflight_req = evaluate_policies(workspace_id, policies, [], direction="request")
+    if preflight_req.action == "block":
+        trace.request_decision = preflight_req
+        trace.stages["request_policy"] = {
+            "status": "block",
+            "duration_ms": _elapsed_ms(policy_preflight_start),
+        }
+        raise PolicyBlockedError("request", preflight_req)
+    preflight_resp = evaluate_policies(workspace_id, policies, [], direction="response")
+    if preflight_resp.action == "block":
+        trace.response_decision = preflight_resp
+        trace.stages["response_policy"] = {
+            "status": "block",
+            "duration_ms": _elapsed_ms(policy_preflight_start),
+        }
+        raise PolicyBlockedError("response", preflight_resp)
+
+    enabled_policies = [p for p in policies if p.config.is_enabled]
+    req_detectors = _required_content_detectors(enabled_policies)
+    req_inspect_start = perf_counter()
+    try:
+        req_content_findings = (
+            await asyncio.to_thread(inspect_content, source, req_detectors)
+            if req_detectors
+            else ()
+        )
+        trace.request_content_findings = req_content_findings
+        trace.stages["request_content"] = {
+            "status": "ok",
+            "duration_ms": _elapsed_ms(req_inspect_start),
+        }
+    except Exception:
+        trace.stages["request_content"] = {
+            "status": "error",
+            "duration_ms": _elapsed_ms(req_inspect_start),
+        }
+        raise
+
+    threats: tuple[Finding, ...] = ()
+    if any(p.config.injection.enabled for p in enabled_policies):
+        inj_start = perf_counter()
+        if scanner is None:
+            trace.stages["request_injection"] = {"status": "error", "duration_ms": 0}
+            raise InspectionFailed("Required classifier unavailable")
+        try:
+            threats = await scanner.inspect(source)
+            trace.threat_findings = threats
+            trace.stages["request_injection"] = {
+                "status": "ok",
+                "duration_ms": _elapsed_ms(inj_start),
+            }
+        except Exception:
+            trace.stages["request_injection"] = {
+                "status": "error",
+                "duration_ms": _elapsed_ms(inj_start),
+            }
+            raise
+
+    req_policy_start = perf_counter()
+    request_decision = evaluate_policies(
+        workspace_id, policies, (*req_content_findings, *threats), direction="request"
+    )
+    trace.request_decision = request_decision
+    trace.stages["request_policy"] = {
+        "status": request_decision.action,
+        "duration_ms": _elapsed_ms(req_policy_start),
+    }
+    if request_decision.action == "block":
+        raise PolicyBlockedError("request", request_decision)
+
+    return request_decision
+
+
+async def _forward_and_inspect(
+    provider: LLMProvider,
+    sanitized_request: ChatCompletionRequest,
+    timeout_seconds: float,
+    workspace_id: UUID,
+    policies: Sequence[StoredPolicy],
+    trace: AuditTrace,
+    request_decision: PolicyDecision,
+    pre_forward_check: Callable[[], None] | None,
+) -> ProtectionResult:
+    if pre_forward_check is not None:
+        await asyncio.to_thread(pre_forward_check)
+
+    provider_start = perf_counter()
+    try:
+        response = await complete_chat(provider, sanitized_request, timeout_seconds)
+        trace.stages["provider"] = {
+            "status": "ok",
+            "duration_ms": _elapsed_ms(provider_start),
+        }
+    except Exception:
+        trace.stages["provider"] = {
+            "status": "error",
+            "duration_ms": _elapsed_ms(provider_start),
+        }
+        raise
+
+    resp_policies = [p for p in policies if p.config.is_enabled and p.config.inspect_response]
     resp_detectors = _required_content_detectors(resp_policies)
     resp_source = DetectionInput(
         direction="response",
         messages=[c.message.content for c in response.choices],
     )
-    resp_findings = (
-        await asyncio.to_thread(inspect_content, resp_source, resp_detectors)
-        if resp_detectors
-        else ()
-    )
+    resp_inspect_start = perf_counter()
+    try:
+        resp_findings = (
+            await asyncio.to_thread(inspect_content, resp_source, resp_detectors)
+            if resp_detectors
+            else ()
+        )
+        trace.response_findings = resp_findings
+        trace.stages["response_inspection"] = {
+            "status": "ok",
+            "duration_ms": _elapsed_ms(resp_inspect_start),
+        }
+    except Exception:
+        trace.stages["response_inspection"] = {
+            "status": "error",
+            "duration_ms": _elapsed_ms(resp_inspect_start),
+        }
+        raise
 
+    resp_policy_start = perf_counter()
     response_decision = evaluate_policies(workspace_id, policies, resp_findings, direction="response")
+    trace.response_decision = response_decision
+    trace.stages["response_policy"] = {
+        "status": response_decision.action,
+        "duration_ms": _elapsed_ms(resp_policy_start),
+    }
     if response_decision.action == "block":
         raise PolicyBlockedError("response", response_decision)
 
@@ -180,7 +308,7 @@ async def protected_chat(
 
     return ProtectionResult(
         response=protected_response,
-        threat_findings=threats,
+        threat_findings=trace.threat_findings,
         request_decision=request_decision,
         response_decision=response_decision,
     )

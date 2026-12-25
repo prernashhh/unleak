@@ -362,6 +362,12 @@ class DetectionFinding(Base):
             name="match_count_positive",
         ),
         Index("ix_detection_findings_workspace_id_event_id", "workspace_id", "event_id"),
+        Index(
+            "ix_detection_findings_workspace_category_event_id",
+            "workspace_id",
+            "category",
+            "event_id",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

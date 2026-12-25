@@ -64,6 +64,62 @@ class StoredPolicy(_Config):
     config: PolicyConfig
 
 
+class CredentialRuleUpdate(_Config):
+    enabled: bool | None = None
+    action: Literal["block", "redact"] | None = None
+
+
+class PIIRuleUpdate(_Config):
+    enabled: bool | None = None
+    action: Action | None = None
+
+
+class InjectionRuleUpdate(_Config):
+    enabled: bool | None = None
+    action: Literal["block", "allow"] | None = None
+    threshold: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+
+
+class PolicyUpdate(_Config):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = None
+    is_enabled: bool | None = None
+    priority: int | None = Field(default=None, ge=0, le=2_147_483_647)
+    inspect_response: bool | None = None
+    credential: CredentialRuleUpdate | None = None
+    pii: PIIRuleUpdate | None = None
+    injection: InjectionRuleUpdate | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+def merge_policy_config(existing: PolicyConfig, patch: PolicyUpdate) -> PolicyConfig:
+    """Apply a partial policy update and revalidate against PolicyConfig invariants."""
+    patch_data = patch.model_dump(exclude_unset=True)
+    merged: dict[str, object] = {
+        "name": existing.name,
+        "description": existing.description,
+        "is_enabled": existing.is_enabled,
+        "priority": existing.priority,
+        "inspect_response": existing.inspect_response,
+        "credential": existing.credential.model_dump(),
+        "pii": existing.pii.model_dump(),
+        "injection": existing.injection.model_dump(),
+    }
+    for field in ("name", "description", "is_enabled", "priority", "inspect_response"):
+        if field in patch_data:
+            merged[field] = patch_data[field]
+    for rule_key in ("credential", "pii", "injection"):
+        if rule_key in patch_data and patch_data[rule_key] is not None:
+            current_rule = dict(merged[rule_key])  # type: ignore[arg-type]
+            current_rule.update(patch_data[rule_key])
+            merged[rule_key] = current_rule
+    return PolicyConfig.model_validate(merged)
+
+
 ReasonCode = Literal[
     "no_enabled_policy", "invalid_policy", "invalid_findings", "no_match",
     "credential_block", "credential_redact", "pii_block", "pii_redact", "pii_allow",

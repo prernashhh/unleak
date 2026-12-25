@@ -63,9 +63,13 @@
 - [x] Phase 5A: Validate typed workspace policy configurations and category-specific actions. Seed enabled rules for credential blocking, PII redaction and injection blocking with response inspection enabled. Verify isolated storage and ordering.
 - [x] Phase 5B: Align the default injection threshold to 0.50 inclusive. Evaluate workspace policy snapshots in ascending priority, creation time and UUID order. Return typed decisions, ordered matches, reasons and applicable spans. Verify `block` > `redact` > `allow` and fail-closed handling.
 - [x] Phase 5C: Enforce enabled workspace policies in `POST /v1/chat/completions` across request and response inspection (`block` -> sanitized `403`, `redact` -> selective span replacement, `allow` -> pass; fail closed on missing/unusable policies or required detector failures; external forwarding remains disabled).
-- [ ] Implement policy CRUD API.
-- [ ] Implement `audit/` metadata-only persistence (`security_events` + `detection_findings`, zero raw prompts/responses/previews/unkeyed hashes)
-- [ ] Expose Overview metrics, Requests inspector, and Playground execution endpoints
+- [x] Phase 5D.1: Add local-only workspace-scoped Policy CRUD API (`/api/v1/policies`) reusing `PolicyConfig` validation, preserving deterministic ordering, preventing unusable inspection policy states, and rejecting gateway API keys and non-local/proxied callers.
+- [x] Phase 5D.2: Implement `audit/` metadata-only persistence (`security_events` + `detection_findings`, one atomic terminal event per authenticated request across allow/redact/block/error paths, fail-closed on audit failure, zero raw prompts/responses/previews/unkeyed hashes)
+- [x] Phase 5D.3: Local-only, workspace-scoped console reads (348 Linux backend tests passed).
+  - `GET /api/v1/overview` counts gateway terminal events, redactions and blocks, and averages gateway end-to-end latency in milliseconds (null when empty).
+  - `GET /api/v1/requests` lists newest first. Filter by decision, source and timezone-aware start (inclusive) and end (exclusive). Pages start at 1 with `page_size` default 20, maximum 100.
+  - `GET /api/v1/requests/{request_id}` returns metadata, matched policy IDs, findings and stage timings. Both Requests routes also accept the documented `/api/v1/events` prefix.
+- [x] Phase 5D.4: Local-only `POST /api/v1/playground/inspect` accepts a single JSON `prompt` under gateway byte and content limits. Runs the workspace request checkpoint without a provider. Returns decision, reasons, matched policy IDs, findings and timings. Only redactions include a non-cacheable preview with category placeholders and all surrounding characters masked. Requests shows metadata under `source=playground`, excluded from Overview. Linux backend suite passed all 359 tests.
 - **Acceptance Criteria**: Multi-policy deterministic ordering and `block` > `redact` > `allow` precedence pass exhaustive unit tests; adversarial Pytest assertions confirm zero raw prompts, raw responses, sensitive previews, unkeyed prompt hashes, or fake credentials appear anywhere in `security_events`, `detection_findings`, or structured logs; workspace isolation tests pass across 2+ test workspaces.
 
 ## Phase 6: Product Interface

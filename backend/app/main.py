@@ -10,6 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
+from app.api.playground import router as playground_router
+from app.api.policies import router as policies_router
+from app.api.requests import router as requests_router
 from app.config import Settings, get_settings
 from app.db.session import create_engine_from_settings, create_session_factory
 from app.detection.injection import InjectionScanner
@@ -60,6 +63,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(health_router)
     application.include_router(chat_router)
+    application.include_router(policies_router)
+    application.include_router(requests_router)
+    application.include_router(playground_router)
     return application
 
 
