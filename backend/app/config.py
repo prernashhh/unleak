@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     default_workspace_name: str = "Local Default"
     default_workspace_slug: str = "local-default"
     default_provider: Literal["mock", "groq"] = "mock"
+    external_forwarding_enabled: bool = False
     default_model: str = "mock-echo-v1"
     provider_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
     injection_timeout_seconds: float = Field(default=5, gt=0, allow_inf_nan=False)

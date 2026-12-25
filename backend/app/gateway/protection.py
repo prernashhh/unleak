@@ -1,4 +1,4 @@
-"""Policy-enforced local inspection on both sides of the mock provider call."""
+"""Policy-enforced local inspection on both sides of the provider call."""
 
 import asyncio
 from collections.abc import Callable, Sequence
@@ -18,6 +18,8 @@ from app.gateway.service import complete_chat
 from app.policies.evaluation import evaluate_policies
 from app.policies.schemas import PolicyDecision, StoredPolicy
 from app.providers.base import LLMProvider
+from app.providers.errors import ProviderUnavailable
+from app.providers.groq import GroqProvider
 
 _registry = DetectorRegistry()
 _registry.register(CredentialDetector())
@@ -99,6 +101,17 @@ def _elapsed_ms(started: float) -> int:
     return max(0, int((perf_counter() - started) * 1000))
 
 
+def _external_coverage(policies: Sequence[StoredPolicy]) -> bool:
+    # Response rules also apply on requests. A marker alone cannot redact a private key body.
+    active = [p.config for p in policies if p.config.is_enabled]
+    both = [p for p in active if p.inspect_response]
+    return (
+        any(p.credential.enabled and p.credential.action == "block" for p in both)
+        and any(p.pii.enabled and p.pii.action in ("redact", "block") for p in both)
+        and any(p.injection.enabled and p.injection.action == "block" for p in active)
+    )
+
+
 async def protected_chat(
     provider: LLMProvider,
     request: ChatCompletionRequest,
@@ -113,6 +126,12 @@ async def protected_chat(
     """Inspect, evaluate workspace policies, forward to provider, and enforce response rules."""
     trace = audit_trace if audit_trace is not None else AuditTrace()
     source = DetectionInput(direction="request", messages=[m.content for m in request.messages])
+
+    if isinstance(provider, GroqProvider) and (
+        workspace_id is None or policies is None or pre_forward_check is None
+        or not _external_coverage(policies)
+    ):
+        raise ProviderUnavailable
 
     if workspace_id is None and policies is None:
         # Legacy compatibility path for direct unit tests without workspace policies.

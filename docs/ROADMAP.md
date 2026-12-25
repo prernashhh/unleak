@@ -104,7 +104,12 @@
 ### Phase 5E.4 — Final security verification
 
 - [x] Accepted for local mock-only development. All five original regressions passed unchanged. Linux Docker backend passed **394 tests in 36.49s**. Frontend lint and production build passed. Supplemental privacy checks passed across three events and four findings.
-- [ ] Follow up on Overview counting incomplete reservations before treating its metrics as terminal-only. External forwarding remains disabled. See [verification evidence and limitations](SECURITY_AUDIT.md).
+- [x] Overview reservation accounting from the [Phase 5E audit](SECURITY_AUDIT.md) was addressed in Phase 5F.
+
+### Phase 5F — Controlled Groq activation
+
+- [x] Added [local opt-in and a synthetic smoke test](../README.md#controlled-groq-activation). External forwarding defaults off. Require matching server and workspace configuration, protective policies, successful request inspection and committed reservation. Inspect responses and commit the terminal event before release. Exclude incomplete reservations from completed Overview metrics.
+- [x] Linux Docker backend passed **412 tests in 36.70s**, including 18 new mocked HTTP integration cases and all previous security regressions. No live calls were made. Live model compatibility, credentials and provider behavior remain unverified.
 
 ## Phase 6: Product Interface
 - [ ] Configure Sieve visual tokens (`#C8F54A`, `#242B24`, `#FF794A`, `#F6F7ED`, `#B9D9FF`, `#FFFFFF`), `Space Grotesk`, `DM Sans`, and guardian mascot SVG
@@ -115,7 +120,7 @@
 - **Acceptance Criteria**: All 4 routes render cleanly with zero console errors; Vitest component tests pass; WCAG AA contrast checks pass on primary surfaces; interactive checkpoint visibly steps through all 5 stages and respects `prefers-reduced-motion`.
 
 ## Phase 7: Security and Reliability
-- [ ] After Phase 5 security enforcement is complete, enable and evaluate live Groq forwarding separately. Keep credentials in server environment configuration.
+- [ ] Evaluate live Groq forwarding separately with explicit approval and synthetic inputs. Keep credentials in server environment configuration.
 - [ ] Add console authentication prior to any public deployment (gating `Overview`, `Requests`, `Policies`, `Playground`, and API key endpoints)
 - [ ] Add request size limits, rate/timeout guards, and security header middleware
 - [ ] Implement Playwright E2E tests covering Overview, Policy update -> Playground block/redact -> Requests inspection

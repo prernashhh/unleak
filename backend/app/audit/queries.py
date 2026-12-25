@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.audit.schemas import AuditDecision, AuditFindingRecord, AuditProviderType, AuditSource
+from app.audit.service import INCOMPLETE
 from app.db.models import DetectionFinding, SecurityEvent
 
 
@@ -69,7 +70,11 @@ def overview(session: Session, workspace_id: UUID) -> Overview:
             func.count().filter(SecurityEvent.decision == "redact"),
             func.count().filter(SecurityEvent.decision == "block"),
             func.avg(SecurityEvent.latency_ms),
-        ).where(SecurityEvent.workspace_id == workspace_id, SecurityEvent.source == "gateway")
+        ).where(
+            SecurityEvent.workspace_id == workspace_id,
+            SecurityEvent.source == "gateway",
+            SecurityEvent.failure_reason.is_distinct_from(INCOMPLETE),
+        )
     ).one()
     return Overview(
         total_requests=total,

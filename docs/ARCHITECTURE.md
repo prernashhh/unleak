@@ -105,7 +105,9 @@ Scores are fixed heuristics. Examples and ordinary words can match. The scanner 
 
 ## Security Boundaries & Key Management
 
-The gateway selects only `MockProvider`. The Groq adapter requires an injected HTTPX mock transport and a server-side `GROQ_API_KEY`. Neither a key nor a workspace configuration enables real traffic. External forwarding requires completed Phase 5 enforcement and a separate activation change.
+The gateway defaults to `MockProvider`. [Groq activation](../README.md#controlled-groq-activation) needs `SIEVE_EXTERNAL_FORWARDING_ENABLED=true`, a server-side `GROQ_API_KEY`, Groq selected on the server and active in the authenticated workspace, and matching server, workspace and request models. Test mode forbids live HTTP. There is no provider fallback.
+
+External dispatch requires enabled credential blocking and PII redaction or blocking on both sides, plus request injection blocking. Credential blocking is required because a private-key marker alone cannot redact a full key. Rules may span policies. The request-scoped adapter is armed only after successful inspection, policy evaluation, redaction and a committed reservation. Response inspection and terminal commit precede release. Incomplete reservations remain visible in Requests and are excluded from Overview. Playground never dispatches.
 
 The adapter targets the fixed [Groq chat completions endpoint](https://console.groq.com/docs/api-reference), maps `max_tokens` to `max_completion_tokens`, and returns one validated text choice. Each call owns and closes its async client, uses `SIEVE_PROVIDER_TIMEOUT_SECONDS`, ignores proxy environment variables and disables redirects. There are no retries. Upstream authentication failures map to provider unavailability (503). Error bodies are discarded.
 

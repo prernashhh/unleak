@@ -4,7 +4,7 @@
 
 Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
 
-**Current work**: [Phase 4E final held-out evaluation](docs/TRANSFORMER_EVALUATION.md). The gateway records threat findings in request memory only. Policy enforcement is pending and forwarding remains mock-only.
+**Phase 5F**: The gateway enforces workspace policies and records metadata-only audit events. External forwarding is off by default. [Controlled Groq activation](#controlled-groq-activation) is verified with mocked HTTP only.
 
 ## Linux backend development
 
@@ -54,6 +54,46 @@ From `backend/`, generate a pepper once with `uv run python -c "import secrets; 
 
 After migrations and workspace seeding, run `uv run python -m app.workspaces.cli create my-app`. Save the key from stdout immediately and keep its UUID from stderr for revocation. Avoid logging the output. Revoke with `uv run python -m app.workspaces.cli revoke <UUID>`. Both commands default to the seeded workspace and accept `--workspace <slug>` before the subcommand.
 
+## Controlled Groq activation
+
+For offline verification, use the Linux test instructions above with `tests/test_groq_gateway.py`. No provider key is needed. The steps below enable real traffic and require explicit approval. Use synthetic data only. Sending requests may incur costs.
+
+1. Start the local Compose database and apply migrations as above. Keep the existing private gateway pepper. Set `GROQ_API_KEY` privately in the backend environment using the ignored root `.env`. Never put this key in a request body, frontend variable, database or command line.
+2. Set the following in the same file. Replace the model placeholder with a text chat model ID available to your account. Use an unused workspace slug to avoid changing existing mock routing.
+
+   ```dotenv
+   SIEVE_DEFAULT_WORKSPACE_SLUG=groq-smoke
+   SIEVE_DEFAULT_PROVIDER=groq
+   SIEVE_DEFAULT_MODEL=<your-model-id>
+   SIEVE_EXTERNAL_FORWARDING_ENABLED=true
+   ```
+
+3. From the repository root, run `docker compose up -d --no-deps --force-recreate --wait backend`, then `docker compose exec backend python -m app.db.seed`. Seeding creates the baseline policies and active Groq configuration for a new workspace. It does not switch an existing active provider. Server provider and model settings apply across the process, so other workspaces with mismatched configurations will be unavailable until restored.
+
+### Optional synthetic smoke test
+
+After approval, run in PowerShell without command tracing. Replace the model ID with the same value. Save the gateway key UUID printed to stderr for revocation. The only HTTP destination in this script is the local gateway. The gateway sends the inspected request to Groq.
+
+```powershell
+$gatewayKey = docker compose exec -T backend python -m app.workspaces.cli create groq-smoke
+if ($LASTEXITCODE -ne 0 -or -not $gatewayKey) { throw "Gateway key creation failed" }
+try {
+    $body = @{
+        model = '<your-model-id>'
+        messages = @(@{ role = 'user'; content = 'Reply only OK. Synthetic email: demo@example.org' })
+        max_tokens = 32
+    } | ConvertTo-Json -Depth 4
+    $result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/v1/chat/completions' -MaximumRedirection 0 -ContentType 'application/json' -Headers @{ Authorization = "Bearer $gatewayKey" } -Body $body
+    $result.object
+} finally {
+    Remove-Variable gatewayKey
+}
+```
+
+Expect `chat.completion` and one completed Groq event with a redacted email finding in `GET /api/v1/requests` and its details. Check the audit state before any manual retry. An incomplete reservation may already have reached the provider.
+
+Revoke the smoke key with `docker compose exec backend python -m app.workspaces.cli revoke <UUID>` before switching workspaces. Set the flag back to `false`, remove the provider key, restore your original workspace, provider and model settings, then recreate the backend as above.
+
 ## Documentation
 
 | Document | Purpose |
@@ -71,7 +111,7 @@ After migrations and workspace seeding, run `uv run python -m app.workspaces.cli
 - **Security & AI**: Presidio, spaCy, Regex, Hugging Face Transformers, Scikit-learn
 - **Frontend**: React, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, React Router, Recharts
 - **Database**: PostgreSQL
-- **Providers**: Mock provider (initial), Groq (later)
+- **Providers**: Mock by default, Groq by explicit opt-in
 - **Infrastructure & Testing**: Docker Compose, GitHub Actions, Pytest, Vitest, Playwright
 
 ## CI Workflow

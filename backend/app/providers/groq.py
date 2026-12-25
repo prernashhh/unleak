@@ -1,4 +1,6 @@
-"""Groq chat adapter. Only simulated HTTP is permitted before policy enforcement."""
+"""Fixed-endpoint Groq adapter with one-shot dispatch after audit reservation."""
+
+import re
 
 import httpx
 
@@ -20,10 +22,36 @@ class GroqProvider:
         self._key = settings.groq_api_key
         self._timeout = settings.provider_timeout_seconds
         self._transport = transport
+        self._model = settings.default_model
+        self._enabled = (
+            settings.external_forwarding_enabled
+            and settings.default_provider == "groq"
+            and self._model != "mock-echo-v1"
+            and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,119}", self._model))
+            and (settings.env != "test" or isinstance(transport, httpx.MockTransport))
+        )
+        self._reserved = False
+
+    def require_configured(self, model: str) -> None:
+        key = self._key.get_secret_value()
+        if (
+            not self._enabled or model != self._model
+            or not re.fullmatch(r"[!-~]+", key) or key in model
+        ):
+            raise ProviderUnavailable
+
+    def mark_reserved(self) -> None:
+        """Called only after the gateway has committed this request's reservation."""
+        self._reserved = True
 
     async def complete(self, request: ChatCompletionRequest) -> ChatChoice:
         key = self._key.get_secret_value()
-        if not isinstance(self._transport, httpx.MockTransport) or not key.strip():
+        if not isinstance(self._transport, httpx.MockTransport):
+            self.require_configured(request.model)
+            if not self._reserved:
+                raise ProviderUnavailable
+            self._reserved = False
+        if not key.strip():
             raise ProviderUnavailable
 
         payload = request.model_dump(exclude_none=True)
@@ -67,7 +95,7 @@ class GroqProvider:
                 "finish_reason": choice["finish_reason"],
                 "message": {"role": message["role"], "content": message["content"]},
             })
-            if result.index != 0:
+            if result.index != 0 or key in result.message.content:
                 raise InvalidProviderResponse
             return result
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):

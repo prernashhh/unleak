@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.db.models import ProviderConfig
 from app.gateway.schemas import ChatCompletionRequest, ChatCompletionResponse
 from app.providers.base import LLMProvider
@@ -17,20 +18,26 @@ from app.providers.errors import (
     ProviderTimeout,
     ProviderUnavailable,
 )
+from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider
 
 
-def resolve_provider(session: Session, workspace_id: UUID, model: str) -> LLMProvider:
+def resolve_provider(session: Session, workspace_id: UUID, model: str, settings: Settings) -> LLMProvider:
     config = session.scalar(
         select(ProviderConfig).where(
             ProviderConfig.workspace_id == workspace_id,
             ProviderConfig.is_active.is_(True),
         )
     )
-    # External providers stay disabled until security enforcement is in place.
-    if config is None or config.provider_type != "mock" or config.default_model != model:
+    if config is None or config.default_model != model or config.provider_type != settings.default_provider:
         raise ProviderUnavailable
-    return MockProvider()
+    if config.provider_type == "mock":
+        return MockProvider()
+    if config.provider_type == "groq":
+        provider = GroqProvider(settings)
+        provider.require_configured(model)
+        return provider
+    raise ProviderUnavailable
 
 
 async def complete_chat(

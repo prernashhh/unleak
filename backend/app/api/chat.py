@@ -36,6 +36,7 @@ from app.providers.errors import (
     ProviderTimeout,
     ProviderUnavailable,
 )
+from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider
 from app.workspaces.keys import GatewayIdentity
 
@@ -244,6 +245,8 @@ async def chat_completions(
         ))
         commit_audit(session)
         reserved = True
+        if isinstance(provider, GroqProvider):
+            provider.mark_reserved()
 
     def record_and_raise(
         exc: GatewayError,
@@ -285,12 +288,14 @@ async def chat_completions(
             failure_reason=exc.body.error.code,
         ) from None
 
-    model = body.model
     prompt_char_count = sum(len(m.content) for m in body.messages)
 
     try:
         provider_resolve_start = perf_counter()
-        provider = await run_in_threadpool(resolve_provider, session, identity.workspace_id, body.model)
+        provider = await run_in_threadpool(
+            resolve_provider, session, identity.workspace_id, body.model, settings
+        )
+        model = body.model
         provider_type = "mock" if isinstance(provider, MockProvider) else "groq"
         trace.stages["provider_resolution"] = {
             "status": "ok",
