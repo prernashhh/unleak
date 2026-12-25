@@ -1,38 +1,45 @@
-import type { LucideIcon } from 'lucide-react'
+import { CircleAlert, LoaderCircle, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-
-import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 
 interface EmptyStateProps {
   icon: LucideIcon
   title: string
   description: string
-  phaseLabel: string
   action?: ReactNode
 }
 
-export function EmptyState({
-  icon: Icon,
-  title,
-  description,
-  phaseLabel,
-  action,
-}: EmptyStateProps) {
+export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-start justify-between gap-4 rounded-xl border-2 border-dashed border-dark-ink/35 bg-white p-6 sm:flex-row sm:items-center">
-      <div className="flex items-start gap-4">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border-2 border-dark-ink bg-chalk text-dark-ink">
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-dark-ink">{title}</h3>
-            <Badge variant="ice">{phaseLabel}</Badge>
-          </div>
-          <p className="max-w-xl text-sm text-dark-ink/75">{description}</p>
-        </div>
+    <div className="surface flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:p-8">
+      <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-ice-blue">
+        <Icon className="size-6" strokeWidth={1.8} aria-hidden />
+      </span>
+      <div className="flex-1">
+        <h2 className="text-lg font-bold">{title}</h2>
+        <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">{description}</p>
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action}
+    </div>
+  )
+}
+
+export function LoadingState({ label }: { label: string }) {
+  return (
+    <div role="status" className="surface flex items-center gap-3 p-6 font-medium">
+      <LoaderCircle className="size-5 animate-spin" aria-hidden />{label}
+    </div>
+  )
+}
+
+export function ErrorState({ onRetry, denied = false }: { onRetry: () => void; denied?: boolean }) {
+  return (
+    <div role="alert">
+      <EmptyState icon={CircleAlert} title={denied ? 'Console access denied' : 'Unable to load this view'}
+        description={denied
+          ? 'The gateway requires a trusted frontend origin and a local connection. Check the backend’s loopback access.'
+          : 'Check your connection to the gateway and try again.'}
+        action={<Button onClick={onRetry}>Try again</Button>} />
     </div>
   )
 }

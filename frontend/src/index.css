@@ -3,6 +3,9 @@
 @theme {
   --color-electric-lime: #C8F54A;
   --color-dark-ink: #242B24;
+  --color-forest: #19392F;
+  --color-muted: #526157;
+  --color-line: #D6DCD1;
   --color-safety-orange: #FF794A;
   --color-chalk: #F6F7ED;
   --color-ice-blue: #B9D9FF;
@@ -41,7 +44,12 @@
   h3,
   h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.035em;
+  }
+
+  :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 4px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -54,4 +62,30 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+@layer components {
+  .shell {
+    width: min(92%, 72rem);
+    margin-inline: auto;
+  }
+
+  .surface {
+    @apply rounded-3xl border border-line bg-white;
+  }
+
+  .glove {
+    transform-origin: 342px 190px;
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .guardian:hover .glove {
+      animation: wave 620ms ease-in-out;
+    }
+  }
+}
+
+@keyframes wave {
+  25%, 75% { transform: rotate(12deg); }
+  50% { transform: rotate(-8deg); }
 }

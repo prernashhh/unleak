@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.auth import ConsoleBoundary
+from app.api.auth import ConsoleBoundary, docker_console_peer
 from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
@@ -51,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=_lifespan,
     )
     application.state.settings = resolved_settings
+    application.state.console_peer = docker_console_peer(resolved_settings)
     application.state.injection_scanner = None
     application.add_exception_handler(GatewayError, gateway_error_response)
 

@@ -27,6 +27,10 @@ Compose keeps the existing `sieve_pgdata` volume and connects through `postgres:
 
 For the frontend, run `npm ci` once in `frontend/`, then `npm run dev` and open `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000`.
 
+Keep the backend port published only on `127.0.0.1`. Docker may present host traffic to Uvicorn with the bridge gateway address. Development Compose sets `SIEVE_CONSOLE_DOCKER_BRIDGE=true` and disables proxy IP trust. The local console accepts that one peer only when a unique Docker default gateway can be resolved at startup. Native and production configurations do not use this exception. Host, Origin, workspace and local-only checks still apply. Never expose this development configuration through a public port or reverse proxy.
+
+After changing the Compose settings, recreate the backend with `docker compose up -d --no-deps --force-recreate --wait backend` while PostgreSQL is running. Check `curl http://127.0.0.1:8000/api/v1/overview` from the host. A successful health check alone does not verify console access.
+
 Run the backend suite from the repository root after building the image. Tests do not require port 8000.
 
 ```sh

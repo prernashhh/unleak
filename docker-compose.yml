@@ -14,6 +14,9 @@ services:
       - path: .env
         required: false
     environment:
+      # Only safe with the loopback-only port publication above.
+      SIEVE_CONSOLE_DOCKER_BRIDGE: "true"
+      FORWARDED_ALLOW_IPS: ""
       SIEVE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sieve}:${POSTGRES_PASSWORD:-sieve}@postgres:5432/${POSTGRES_DB:-sieve}
       SIEVE_TEST_DATABASE_URL: postgresql+psycopg://sieve_test:sieve_test_password@postgres-test:5432/sieve_test
       SIEVE_CORS_ORIGINS: '${SIEVE_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'

@@ -2,6 +2,8 @@
 
 import ipaddress
 import re
+import sys
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -18,7 +20,6 @@ from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail
 from app.workspaces.keys import GatewayIdentity, authenticate
 
-_FORWARDED_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host")
 _LOCAL_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9][0-9]{0,4})?")
 
 
@@ -78,6 +79,30 @@ def require_gateway_key(
     ))
 
 
+def docker_console_peer(settings: Settings) -> str | None:
+    """Pin one Linux bridge peer at startup for the loopback-published Compose service."""
+    if not (
+        settings.console_docker_bridge and settings.env == "development"
+        and settings.console_local_only and Path("/.dockerenv").is_file()
+    ):
+        return None
+    try:
+        routes = Path("/proc/net/route").read_text(encoding="ascii").splitlines()[1:]
+        defaults = [row for row in map(str.split, routes) if row[1] == "00000000"]
+        if len(defaults) != 1:
+            return None
+        route = defaults[0]
+        # A usable default route must have both RTF_UP and RTF_GATEWAY set.
+        if route[7] != "00000000" or (int(route[3], 16) & 3) != 3 or len(route[2]) != 8:
+            return None
+        peer = ipaddress.IPv4Address(int.from_bytes(bytes.fromhex(route[2]), sys.byteorder))
+        if peer.is_private and not (peer.is_reserved or peer.is_link_local or peer.is_unspecified):
+            return str(peer)
+    except (OSError, IndexError, ValueError):
+        pass
+    return None
+
+
 def _is_loopback_client(host: str | None, env: str) -> bool:
     if not host:
         return False
@@ -109,7 +134,10 @@ def require_local_console_workspace(
             message="Console authentication is required when local-only mode is disabled.",
         ))
 
-    if any(header in request.headers for header in _FORWARDED_HEADERS):
+    if any(
+        name in ("forwarded", "x-real-ip") or name.startswith("x-forwarded-")
+        for name in request.headers
+    ):
         raise GatewayError(403, ErrorDetail(
             type="authentication_error",
             code="local_console_only",
@@ -117,7 +145,10 @@ def require_local_console_workspace(
         ))
 
     client_host = request.client.host if request.client else None
-    if not _is_loopback_client(client_host, settings.env):
+    bridge_peer = request.app.state.console_peer
+    if not _is_loopback_client(client_host, settings.env) and not (
+        bridge_peer and client_host == bridge_peer
+    ):
         raise GatewayError(403, ErrorDetail(
             type="authentication_error",
             code="local_console_only",

@@ -1,21 +1,22 @@
 import { cva, type VariantProps } from 'class-variance-authority'
 import type { ButtonHTMLAttributes } from 'react'
+import { Link, type LinkProps } from 'react-router-dom'
 
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-lg border-2 border-dark-ink font-medium text-sm transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-ink disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 rounded-full border border-transparent font-semibold text-sm transition duration-200 cursor-pointer active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
-        primary: 'bg-dark-ink text-white hover:bg-dark-ink/90',
-        lime: 'bg-electric-lime text-dark-ink hover:bg-electric-lime/85',
-        outline: 'bg-white text-dark-ink hover:bg-chalk',
-        ghost: 'border-transparent bg-transparent text-dark-ink hover:bg-white/70',
+        primary: 'bg-forest text-white hover:bg-dark-ink focus-visible:outline-forest',
+        lime: 'bg-electric-lime text-dark-ink hover:bg-white focus-visible:outline-white',
+        outline: 'border-dark-ink bg-white text-dark-ink hover:bg-chalk',
+        ghost: 'text-dark-ink hover:bg-dark-ink/5',
       },
       size: {
         sm: 'h-8 px-3 text-xs',
-        md: 'h-10 px-4',
+        md: 'min-h-11 px-5',
       },
     },
     defaultVariants: {
@@ -24,6 +25,10 @@ const buttonVariants = cva(
     },
   },
 )
+
+export function ButtonLink({ variant, size, className, ...props }: LinkProps & VariantProps<typeof buttonVariants>) {
+  return <Link className={cn(buttonVariants({ variant, size }), className)} {...props} />
+}
 
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,

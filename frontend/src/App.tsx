@@ -24,6 +24,7 @@ export function App() {
           <Route element={<AppLayout />}>
             <Route index element={<OverviewPage />} />
             <Route path="/requests" element={<RequestsPage />} />
+            <Route path="/requests/:requestId" element={<RequestsPage />} />
             <Route path="/policies" element={<PoliciesPage />} />
             <Route path="/playground" element={<PlaygroundPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

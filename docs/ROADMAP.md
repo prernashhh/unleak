@@ -112,8 +112,15 @@
 - [x] Linux Docker backend passed **412 tests in 36.70s**, including 18 new mocked HTTP integration cases and all previous security regressions. No live calls were made. Live model compatibility, credentials and provider behavior remain unverified.
 
 ## Phase 6: Product Interface
-- [ ] Configure Sieve visual tokens (`#C8F54A`, `#242B24`, `#FF794A`, `#F6F7ED`, `#B9D9FF`, `#FFFFFF`), `Space Grotesk`, `DM Sans`, and guardian mascot SVG
-- [ ] Build **Overview** page (illustrated welcome banner, 3 metrics, checkpoint visualization, recent events)
+- [x] Phase 6A: Refine visual tokens, Space Grotesk and DM Sans typography, responsive navigation, SVG guardian, welcome banner, static checkpoint guide and shared UI states. Retain the existing health query and manual refresh.
+  - Frontend lint and production build passed. Headless Chrome checked all four routes at 320, 390, 640, 768, 1024 and 1366 px without horizontal overflow or runtime exceptions. Verified reduced motion and offline-to-online refresh with simulated health responses and fallback fonts.
+- [x] Phase 6B: Connect Overview to all-time gateway totals, intervention counts and average latency. Show the latest five gateway records, per-request detection categories, date presets and metadata links to `/requests/:requestId`. Date filters apply only to activity because Overview has no date parameters.
+  - Derive failures from terminal totals minus allow, redact and block only when the gateway allow count is stable across the aggregate read. Playground and incomplete reservations do not enter totals. Ambiguous HTTP 503 records show “Failed or incomplete” without a latency because the public detail omits the reservation marker.
+  - Frontend lint and production build passed. Chrome verified retry, empty and populated states, date filtering, detail navigation and layout at six widths from 320 to 1366 px using captured FastAPI responses. Synthetic data was rolled back in isolated test PostgreSQL.
+- [x] Phase 6B live connectivity: Docker translated host loopback traffic to the bridge gateway, triggering `403 local_console_only`. Development Compose now admits that exact peer with loopback-only publication and proxy IP trust disabled. Origin, Host, authorization and workspace checks remain in force.
+  - Chrome verified the live default workspace and a separate Docker backend with isolated PostgreSQL and mock forwarding. Overview matched four completed gateway requests, two interventions, one of each decision and 1,180.5 ms average latency. Requests, detail navigation, Policies and Playground succeeded. Playground did not affect totals.
+  - Linux Docker backend passed 424 tests including 12 new bridge regressions. Frontend lint and production build passed. External forwarding remained disabled.
+- [ ] Make the five-stage checkpoint guide interactive.
 - [ ] Build **Requests** page (filters + progressive-disclosure detail drawer)
 - [ ] Build **Policies** page (rule configuration, toggles, injection threshold slider)
 - [ ] Build **Playground** page (synthetic presets + interactive 5-stage checkpoint animation & masked output)

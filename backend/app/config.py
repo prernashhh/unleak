@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     console_local_only: bool = True
+    console_docker_bridge: bool = False
     default_workspace_name: str = "Local Default"
     default_workspace_slug: str = "local-default"
     default_provider: Literal["mock", "groq"] = "mock"
