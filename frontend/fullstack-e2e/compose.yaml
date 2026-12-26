@@ -1,0 +1,61 @@
+# Disposable password sign-in stack. Synthetic secrets, temporary database, no email sent.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sieve_test
+      POSTGRES_PASSWORD: synthetic_only
+      POSTGRES_DB: sieve_auth_test
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sieve_test", "-d", "sieve_auth_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    image: sieve-browser-backend:local
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ../../backend:/workspace:ro
+      - ./server.py:/harness/server.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PYTHONPATH: /workspace:/harness
+      SIEVE_ENV: development
+      SIEVE_PORT: "8000"
+      SIEVE_CONSOLE_AUTH: google
+      SIEVE_CONSOLE_ORIGIN: http://localhost:5173
+      SIEVE_CONSOLE_DOCKER_BRIDGE: "true"
+      SIEVE_CONSOLE_LOCAL_ONLY: "true"
+      SIEVE_CONSOLE_SESSION_PEPPER: synthetic-only-console-pepper-do-not-reuse
+      SIEVE_GATEWAY_KEY_PEPPER: synthetic-only-gateway-pepper-do-not-reuse
+      SIEVE_CORS_ORIGINS: '["http://localhost:5173"]'
+      SIEVE_DATABASE_URL: postgresql+psycopg://sieve_test:synthetic_only@db:5432/sieve_auth_test
+      SIEVE_PASSWORD_AUTH_ENABLED: "true"
+      # The harness replaces the mailer. These placeholders only satisfy startup checks.
+      SIEVE_EMAIL_ENABLED: "true"
+      SIEVE_EMAIL_FROM: test@example.test
+      RESEND_API_KEY: synthetic-not-a-key
+      GOOGLE_CLIENT_ID: synthetic-client
+      GOOGLE_CLIENT_SECRET: synthetic-secret
+      SIEVE_DEFAULT_PROVIDER: mock
+      SIEVE_DEFAULT_MODEL: mock-echo-v1
+      SIEVE_EXTERNAL_FORWARDING_ENABLED: "false"
+      GROQ_API_KEY: ""
+    ports: ["127.0.0.1:${AUTH_API_PORT:-18000}:8000"]
+    command:
+      - sh
+      - -ec
+      - |
+        python -m alembic upgrade head
+        exec python -m uvicorn server:app --host 0.0.0.0 --port 8000 --no-proxy-headers
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 45

@@ -115,6 +115,42 @@ class PasswordCredential(Base):
     )
 
 
+class RateLimit(Base):
+    """Fixed-window counters. Buckets are keyed digests, never addresses."""
+
+    __tablename__ = "rate_limits"
+    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
+    bucket_digest: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index("ix_rate_limits_expires_at", "expires_at"),
+        CheckConstraint("octet_length(bucket_digest) = 32", name="bucket_digest"),
+        CheckConstraint("count > 0 AND expires_at > window_start", name="window"),
+    )
+
+
+class PendingRegistration(Base):
+    """A signup that has no user, workspace or session until its email is verified."""
+
+    __tablename__ = "pending_registrations"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    email: Mapped[str] = mapped_column(String(320))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    token_digest: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index("ix_pending_registrations_email", "email"),
+        Index("ix_pending_registrations_expires_at", "expires_at"),
+        CheckConstraint("email = lower(email)", name="normalized"),
+        CheckConstraint("password_hash LIKE '$argon2id$%'", name="argon2id"),
+        CheckConstraint("octet_length(token_digest) = 32", name="token_digest"),
+        CheckConstraint("expires_at > issued_at AND expires_at <= issued_at + interval '24 hours'", name="expiry"),
+    )
+
+
 class ConsolePassword(Base):
     __tablename__ = "console_passwords"
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)

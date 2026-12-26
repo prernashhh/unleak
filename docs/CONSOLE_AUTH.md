@@ -4,37 +4,37 @@
 
 ## Email/password and linked sign-in plan | 7A.13
 
-**Status: foundation built (7A.13a). No password route is mounted.** Scope is a personal portfolio MVP: one account, Google and email/password sign-in, explicit linking. Milestones: [ROADMAP.md](ROADMAP.md#phase-7a13-emailpassword-and-account-linking). Schema: [DATABASE.md](DATABASE.md#phase-7a13-schema).
+**Status: registration, verification and login built (7A.13b) with their screens. Off unless `SIEVE_PASSWORD_AUTH_ENABLED=true` in Google mode. Account linking and password change (7A.13c) are not built.** Scope is a personal portfolio MVP: one account, Google and email/password sign-in, explicit linking. Milestones: [ROADMAP.md](ROADMAP.md#phase-7a13-emailpassword-and-account-linking). Schema: [DATABASE.md](DATABASE.md#phase-7a13-schema).
 
 **Password recovery is not supported.** A user who forgets a password and has no linked Google account cannot get back in. Registration and sign-in screens must say so before the password is chosen.
 
 **Deferred:** forgot and reset password, Google-only users adding a password, MFA, unlinking Google and other advanced account management.
 
-The earlier scrypt prototype is removed: its routes are unmounted and its global in-memory limiter is gone. Its `console_passwords` table and rows are kept, unread. Those users sign in with Google. The frontend password form still calls the removed route and fails until 7A.13d.
+The earlier scrypt prototype is removed: its routes are unmounted and its global in-memory limiter is gone. Its `console_passwords` table and rows are kept, unread. Those users sign in with Google.
 
 ### Rules
 
 - **Identity.** Google identity is canonical issuer plus subject, stored in `user_identities`. Email never merges or links accounts.
 - **Verified by construction.** A signup stays in `pending_registrations` until verified. No user, workspace or session exists before that.
 - **No pre-hijacking.** Verification needs the emailed token and the password chosen at signup. Several pending signups per address may coexist; the first verified one wins.
-- **No duplicates.** Verification and Google first sign-in take a transaction advisory lock on the normalized email. An unknown Google subject whose email belongs to a password account is refused with "Sign in with your password, then connect Google". A pending signup never blocks Google.
+- **No duplicates.** Verification and Google first sign-in take a transaction advisory lock on the normalized email. An unknown Google subject whose email belongs to a password account is refused and the member is told to use their password. Connecting Google waits for 7A.13c. A pending signup never blocks Google.
 - **Passwords.** 15 to 256 characters after NFC normalization. Rejected if on the small offline list (`backend/app/data/breached_passwords.txt`, hand-curated, not a breach corpus) or a short repeated unit. Argon2id, memory 65536 KiB, time 3, parallelism 4, 16-byte random salt, at most 2 concurrent hashes, 429 when busy. Parameters are code constants. Hash a dummy value for unknown accounts.
 - **Tokens.** 32 random bytes, stored as purpose-labelled HMAC digests, valid 24 hours, consumed once. The link carries the token in the URL fragment.
 - **Sessions.** Existing opaque sessions, CSRF, roles and workspace isolation are unchanged. Login rotates the session. Password change revokes other sessions and rotates the current one.
-- **Generic errors.** Register always answers 202 with comparable timing. Login failure is always 401. No database transaction stays open while hashing.
+- **Generic errors.** Register answers 202 for new and existing addresses with comparable timing, and mail is sent after the response. Login failure is always 401. No database transaction stays open while hashing.
 
 ### Account linking
 
 A signed-in password user re-enters the password (valid 10 minutes), then starts a Google flow bound to that user and session (`oauth_attempts.intent='link'`). The callback requires the same live session, a verified Google email equal to the account email, and an unused subject. It adds the identity, rotates the session and sends a notification. Any conflict changes nothing.
 
-### API contracts (planned)
+### API contracts
 
-Under `/api/v1`, mounted only in Google console mode with `SIEVE_PASSWORD_AUTH_ENABLED=true`. POSTs need the exact console Origin and reject unknown fields. Member calls also need the session cookie and `X-Sieve-CSRF`.
+Under `/api/v1`, mounted only in Google console mode with `SIEVE_PASSWORD_AUTH_ENABLED=true`. The three `/auth` routes are built. The `/account` routes and new session fields are planned for 7A.13c. POSTs need the exact console Origin and reject unknown fields. Member calls also need the session cookie and `X-Sieve-CSRF`.
 
 | Method and path | Body | Success | Failures |
 | --- | --- | --- | --- |
 | `POST /auth/register` | `{email, password}` | 202 `{"status":"check_email"}` | 422, 429, 503 |
-| `POST /auth/verify-email` | `{token, password}` | 204 | 400, 429 |
+| `POST /auth/verify-email` | `{token, password}` | 204, no session | 400, 422, 429, 503 |
 | `POST /auth/login` | `{email, password}` | 204 and cookie | 401, 429, 503 |
 | `POST /account/reauth` | member `{password}` | 204 | 401, 429 |
 | `POST /account/password` | member `{current_password, new_password}` | 204 and rotated cookie | 401, 422, 429 |
@@ -53,12 +53,14 @@ Persistent in PostgreSQL, counted both per account and per client. Keys are purp
 
 ### Email and environment
 
-Resend behind a small mail port; tests use a recording fake with the network blocked. Messages: verify, "someone tried to register your address", Google linked, password changed. Commit first, then send. Never log or store the link or token. A failed send is retried by registering again. With email disabled, registration returns 503 and login keeps working.
+Resend behind a small mail port; tests use a recording fake with the network blocked. Messages: verify and "someone tried to register your address". Google linked and password changed follow in 7A.13c. Commit first, then send. Never log or store the link or token. A failed send is retried by registering again. With email disabled, registration returns 503 and login keeps working. Addresses must be ASCII.
+
+Limits use fixed windows. Anyone can exhaust the limit for another person's address and delay their sign-in by up to 15 minutes. Behind the development Docker bridge every browser shares one client bucket.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `SIEVE_PASSWORD_AUTH_ENABLED` | `false` | Added in 7A.13b. |
-| `SIEVE_EMAIL_ENABLED` | `false` | In `.env.example`; needs a typed setting. |
+| `SIEVE_PASSWORD_AUTH_ENABLED` | `false` | Needs `SIEVE_CONSOLE_AUTH=google`. Restart Vite after changing it. |
+| `SIEVE_EMAIL_ENABLED` | `false` | When true, the key and sender are required at startup. |
 | `RESEND_API_KEY` | blank | Secret alias, excluded from serialization. |
 | `SIEVE_EMAIL_FROM` | blank | Verified sender, required when enabled. |
 
@@ -87,7 +89,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-The backend recognizes Google settings, both peppers and the Groq key. Resend remains deferred.
+The backend recognizes Google settings, both peppers, the Groq key and the Resend settings.
 
 The callback verifies the ID token before calling `provision_google_identity`. The helper normalizes the two Google issuer forms, preserves the exact subject and rejects inactive or membershipless returning users. Provisioning, previous session revocation and new session creation commit together before cookie release.
 
@@ -129,12 +131,66 @@ Open [Sign in](http://localhost:5173/sign-in) in a private window. Use localhost
 
 If the local console opens without sign-in, restart Vite and recreate the backend after confirming the mode. If session loading fails, check the API URL and backend health. For a redirect mismatch, compare the exact Google Web client redirect URI above. To return to local mode, sign out, restore `SIEVE_CONSOLE_AUTH=local`, recreate the backend and restart Vite. Rebuild any static frontend when switching modes.
 
+### Manual email and password sign-in
+
+Run all commands in PowerShell from `D:\sieve` with Docker Desktop running. Pick one path.
+
+**A. Disposable stack, no email sent.** Uses a temporary database and shows verification links on a local page. Build the image once with `docker compose -f frontend/fullstack-e2e/compose.yaml build`. Stop the development backend so port 8000 is free, and stop any running Vite.
+
+```powershell
+docker compose stop backend
+$env:AUTH_API_PORT='8000'
+docker compose -p unleak-auth-manual -f frontend/fullstack-e2e/compose.yaml up -d --wait
+$env:SIEVE_CONSOLE_AUTH='google'
+$env:SIEVE_PASSWORD_AUTH_ENABLED='true'
+$env:VITE_API_BASE_URL='http://localhost:8000'
+Set-Location frontend
+npm.cmd run dev
+```
+
+Read links at [the test outbox](http://localhost:8000/__test__/outbox). Google sign-in cannot complete on this stack. Afterwards stop Vite with Ctrl+C, then:
+
+```powershell
+Set-Location D:\sieve
+docker compose -p unleak-auth-manual -f frontend/fullstack-e2e/compose.yaml down
+Remove-Item Env:AUTH_API_PORT, Env:SIEVE_CONSOLE_AUTH, Env:SIEVE_PASSWORD_AUTH_ENABLED, Env:VITE_API_BASE_URL
+docker compose up -d --wait backend
+```
+
+**B. Development stack with real email.** This sends real messages through Resend. Use an address you own. In `.env` set `SIEVE_CONSOLE_AUTH=google`, `SIEVE_PASSWORD_AUTH_ENABLED=true` and `SIEVE_EMAIL_ENABLED=true`, with `RESEND_API_KEY` and a `SIEVE_EMAIL_FROM` that Resend accepts.
+
+```powershell
+docker compose build backend
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps backend python -m alembic upgrade head
+docker compose up -d --no-deps --force-recreate --wait backend
+Set-Location frontend
+npm.cmd run dev
+```
+
+A failed send only logs the provider status: `docker compose logs backend | Select-String "Email delivery"`.
+
+**Checks** (use a private window and `localhost` throughout):
+
+1. Open [Create account](http://localhost:5173/create-account). Use a password of 15 or more characters. Expect **Check your email**.
+2. Sign in before verifying. Expect the generic error, and `/policies` still redirects to sign-in.
+3. Open the link. Enter a wrong password (refused), then the chosen one. Expect **Email verified**. Opening the link again fails.
+4. Sign in. Expect Overview, and Account showing your email, a private workspace and the owner role. Run a Playground example, then sign out.
+5. Create the account again with the same address. The screen is unchanged and the message says an account exists.
+6. Enter a wrong password 11 times. The 11th attempt is refused for up to 15 minutes.
+7. Path B only: **Sign in with Google** still works for a Google account. Using Google with the address of a password account is refused with a message to use the password.
+
+The automated version of path A is `npx playwright test --config playwright.fullstack.config.ts` from `frontend/`. It needs ports 15175 and 18000 and leaves 8000 and 5173 alone.
+
 ### Authentication endpoints
 
 All paths below use `http://localhost:8000` in Google mode. Verify status and behavior without copying credentials.
 
 | Endpoint | Purpose | Check |
 | --- | --- | --- |
+| `POST /api/v1/auth/register` | Start an unverified signup and send a link | 202 for new and taken addresses, 422 for a weak password, 503 with email off. |
+| `POST /api/v1/auth/verify-email` | Consume the link with the chosen password and provision the workspace | 204 once, then 400. |
+| `POST /api/v1/auth/login` | Verify the password and rotate the session | 204 and cookie, or the same 401 for every failure. |
 | `POST /api/v1/auth/google/start` | Start PKCE, state and nonce binding | Submit the form on the frontend. Expect a 303 to Google. Direct navigation by GET does not start login. |
 | `GET /api/v1/auth/google/callback` | Consume one attempt, verify identity and issue a session | Let Google redirect the browser. Expect a 303 to Overview or a fixed sign-in error on cancellation. The backend suite tests replay and invalid signatures. |
 | `GET /api/v1/session` | Read member identity, role, selected workspace, expiry and session CSRF token | Refresh the dashboard. Expect 200 when signed in and 401 after logout. |

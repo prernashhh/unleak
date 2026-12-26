@@ -37,6 +37,12 @@ class Settings(BaseSettings):
         default=SecretStr(""), validation_alias="GOOGLE_CLIENT_SECRET", repr=False, exclude=True
     )
     console_docker_bridge: bool = False
+    password_auth_enabled: bool = False
+    email_enabled: bool = False
+    email_from: str = Field(default="", repr=False)
+    resend_api_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias="RESEND_API_KEY", repr=False, exclude=True
+    )
     default_workspace_name: str = "Local Default"
     default_workspace_slug: str = "local-default"
     default_provider: Literal["mock", "groq"] = "mock"

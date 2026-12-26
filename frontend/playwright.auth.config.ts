@@ -14,7 +14,7 @@ export default defineConfig({
     command: process.env.SIEVE_E2E_DEV === '1'
       ? 'vite --host localhost --port 15174 --strictPort --bypass-lock'
       : 'vite build --outDir dist-e2e && vite preview --outDir dist-e2e --host localhost --port 15174 --strictPort',
-    env: { SIEVE_CONSOLE_AUTH: 'google', VITE_API_BASE_URL: 'http://localhost:8000' },
+    env: { SIEVE_CONSOLE_AUTH: 'google', SIEVE_PASSWORD_AUTH_ENABLED: 'true', VITE_API_BASE_URL: 'http://localhost:8000' },
     url: baseURL,
   },
 })

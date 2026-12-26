@@ -79,7 +79,7 @@ test('protected page, Google form, callback, CSRF, workspace change and logout',
   await expect(page.getByText('member@example.test')).toHaveCount(0)
   await account.click()
   await expect(page.getByText('member@example.test')).toBeVisible()
-  await expect(page.getByText('Set or reset password')).toBeVisible()
+  await expect(page.getByText(/password/i)).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(account).toBeFocused()
   expect(started).toBe(true)
@@ -124,39 +124,42 @@ test('expired session clears private view', async ({ page }) => {
   await expect(page.getByText('user@example.test')).toHaveCount(0)
 })
 
-test('password sign-in, reduced motion and enrollment', async ({ page }) => {
+test('password sign-in errors, success and reduced motion', async ({ page }) => {
   let signedIn = false
-  const csrf = 'a'.repeat(64)
+  let limited = false
   const password = 'a synthetic passphrase for testing'
   await page.route(api + '/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
-    if (path.endsWith('/auth/password')) {
-      if (request.method() === 'PUT') {
-        expect(request.headers()['x-sieve-csrf']).toBe(csrf)
-        return route.fulfill({ status: 204 })
-      }
+    if (path === '/api/v1/auth/login') {
+      if (limited) return route.fulfill({ status: 429, json: {} })
       signedIn = request.method() === 'POST' && request.postDataJSON().password === password
-      return route.fulfill({ status: signedIn ? 204 : 401 })
+      return route.fulfill({ status: signedIn ? 204 : 401, ...(signedIn ? {} : { json: {} }) })
     }
     if (path.endsWith('/session')) return route.fulfill({ status: signedIn ? 200 : 401, json: {
       user_id: 'test', workspace_id: 'one', workspace_name: 'One', email: 'test@example.test',
-      role: 'owner', csrf_token: csrf, idle_expires_at: new Date(Date.now() + 1800000),
+      role: 'owner', csrf_token: 'a'.repeat(64), idle_expires_at: new Date(Date.now() + 1800000),
       absolute_expires_at: new Date(Date.now() + 43200000),
     } })
     return route.fulfill({ json: { status: 'ok', total: 0, items: [], total_requests: 0,
       redacted_requests: 0, blocked_requests: 0, average_latency_ms: null } })
   })
-  await page.goto('/sign-in')
+  await page.goto('/sign-in?error=password_account')
+  await expect(page.getByRole('alert')).toContainText('already uses a password')
+  await expect(page.getByText(/reset|forgot/i)).toHaveCount(0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.login-packet').first()).toHaveCSS('animation-name', 'none')
   await page.getByLabel('Email').fill('test@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('the wrong synthetic passphrase')
+  const submit = page.getByRole('button', { name: 'Sign in', exact: true })
+  await submit.click()
+  await expect(page.getByText('Email or password is incorrect.')).toBeVisible()
+  limited = true
+  await submit.click()
+  await expect(page.getByText(/Too many attempts/)).toBeVisible()
+  limited = false
   await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.getByRole('button', { name: 'Account' }).click()
-  await page.getByText('Set or reset password').click()
-  await page.getByLabel('New Unleak password').fill(password)
-  await page.getByRole('button', { name: 'Save password' }).click()
-  await expect(page.getByText(/Password saved/)).toBeVisible()
+  await submit.click()
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible()
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(password)
 })

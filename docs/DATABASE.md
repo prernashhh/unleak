@@ -169,11 +169,12 @@ Contract: [CONSOLE_AUTH.md](CONSOLE_AUTH.md#emailpassword-and-linked-sign-in-pla
 
 No existing row is changed or removed; sessions, memberships and keys are untouched. Downgrade refuses while any user lacks a Google identity or any password credential exists. `console_passwords` is unused legacy data.
 
+**Built: revision `c4a8f2e61b37`.** `rate_limits` (scope, keyed bucket digest, window start, atomic count, expiry) and `pending_registrations` (lowercase email, Argon2id hash, unique token digest, issue and 24-hour expiry). Expired rows are removed as new ones are written. Downgrade drops only these short-lived rows.
+
 **Planned**
 
 | Milestone | Change |
 | --- | --- |
-| 7A.13b | `rate_limits` (scope, keyed bucket digest, window, atomic count, expiry) and `pending_registrations` (normalized email, Argon2id hash, unique token digest, expiry). |
 | 7A.13c | `oauth_attempts` gains `intent`, `user_id`, `session_id`; `console_sessions` gains `password_verified_at`. |
 
 ### Production database requirements

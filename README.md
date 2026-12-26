@@ -173,6 +173,8 @@ Revoke the smoke key with `docker compose exec backend python -m app.workspaces.
 
 ## CI Workflow
 
+Both hosted GitHub Actions jobs passed on `main`.
+
 GitHub Actions ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs on all pushes and pull requests with two jobs:
 
 - **`backend`**: Python 3.12 + `uv` (`uv.lock` cache), locked `uv sync --locked --dev`, an isolated `postgres:16-alpine` service (`sieve_test` with synthetic test credentials), `alembic upgrade head`, double `app.db.seed` idempotency check, and `pytest`.

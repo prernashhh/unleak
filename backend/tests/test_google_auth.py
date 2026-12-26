@@ -3,7 +3,7 @@
 import base64
 import hashlib
 import socket
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from time import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,13 +13,13 @@ import pytest
 from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import RSAKey
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import sessionmaker
 
 from app.api.google import FLOW, SESSION, TOKEN, KEYS
 from app.config import Settings
 from app.console_identity import GOOGLE_ISSUER, token_digest
-from app.db.models import ConsoleSession, OAuthAttempt, User
+from app.db.models import ConsoleSession, OAuthAttempt, PasswordCredential, User
 from app.main import create_app
 
 START = "/api/v1/auth/google/start"
@@ -268,3 +268,24 @@ def test_private_callback_scope_and_store_failure(flow, monkeypatch):
     assert scopes[0]["query_string"] == b""
     assert result.headers["cache-control"] == "no-store"
     assert not calls and SESSION not in result.cookies
+
+
+@pytest.mark.parametrize("navigate", [False, True])
+def test_password_account_is_never_linked_by_email(flow, db_session, navigate):
+    client, claims, _ = flow
+    user = User(email=claims["email"], last_login_at=datetime.now(UTC))
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(PasswordCredential(
+        user_id=user.id, login_email=claims["email"], password_hash="$argon2id$synthetic",
+    ))
+    db_session.commit()
+    params = begin(flow)
+    headers = {**CROSS, "Sec-Fetch-Mode": "navigate"} if navigate else CROSS
+    result = client.get(CALLBACK, params=params, headers=headers)
+    if navigate:
+        assert result.headers["location"] == ORIGIN["Origin"] + "/sign-in?error=password_account"
+    else:
+        assert result.status_code == 400
+    assert SESSION not in client.cookies
+    assert db_session.scalar(select(func.count()).select_from(User)) == 1

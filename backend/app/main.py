@@ -13,6 +13,7 @@ from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
 from app.api.google import google_router
+from app.api.password import password_router
 from app.api.playground import router as playground_router
 from app.api.policies import router as policies_router
 from app.api.requests import router as requests_router
@@ -20,6 +21,7 @@ from app.api.sessions import router as sessions_router
 from app.config import Settings, get_settings
 from app.db.session import create_engine_from_settings, create_session_factory
 from app.detection.injection import InjectionScanner
+from app.mail import create_mailer
 
 
 class ConsoleCORS(CORSMiddleware):
@@ -84,6 +86,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if google:
         application.include_router(google_router(resolved_settings))
         application.include_router(sessions_router)
+        if resolved_settings.password_auth_enabled:
+            application.include_router(password_router(resolved_settings))
+            application.state.mailer = create_mailer(resolved_settings)
 
     application.add_middleware(ConsoleCORS, settings=resolved_settings)
     application.add_middleware(ConsoleBoundary, settings=resolved_settings)

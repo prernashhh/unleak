@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import { googleMode, logout, useMember, type Member } from '@/api/session'
 import { Button, ButtonLink } from '@/components/ui/button'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { PasswordForm } from '@/components/PasswordForm'
 import { cn } from '@/lib/utils'
 
 const navigation = [
@@ -49,10 +48,6 @@ function Account({ member }: { member: Member }) {
       {open && <div className="surface absolute top-full right-0 z-30 mt-3 max-h-[70dvh] w-[min(19rem,85vw)] space-y-3 overflow-y-auto p-4 text-sm shadow-lg">
         <p className="font-semibold [overflow-wrap:anywhere]">{member.email}</p>
         <p className="text-muted [overflow-wrap:anywhere]">{member.workspace_name} · <span className="capitalize">{member.role}</span></p>
-        <details>
-          <summary className="mb-3 cursor-pointer font-semibold">Set or reset password</summary>
-          <PasswordForm enroll />
-        </details>
         <Button className="w-full" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           {signOut.isPending ? 'Signing out…' : 'Sign out'}
         </Button>

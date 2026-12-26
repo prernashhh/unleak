@@ -1,0 +1,112 @@
+import { expect, request as http, test, type Page } from '@playwright/test'
+
+const email = 'member@example.test'
+const password = 'synthetic orchard lantern 41'
+
+async function outbox() {
+  const api = await http.newContext()
+  const messages: { to: string, subject: string, text: string }[] =
+    await (await api.get('http://127.0.0.1:18000/__test__/outbox')).json()
+  await api.dispose()
+  return messages
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
+})
+
+async function signIn(page: Page, secret = password) {
+  await page.goto('/sign-in')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(secret)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+}
+
+async function createAccount(page: Page) {
+  await page.goto('/sign-in')
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await expect(page.getByText('Password recovery is not supported.')).toBeVisible()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+}
+
+test('register, verify, sign in, use the console and sign out', async ({ page }) => {
+  await createAccount(page)
+
+  await signIn(page)
+  await expect(page.getByRole('alert')).toContainText('verify their email')
+  await page.goto('/policies')
+  await expect(page).toHaveURL(/\/sign-in$/)
+
+  const [message] = await outbox()
+  expect(message.to).toBe(email)
+  const link = /http:\/\/localhost:5173\/verify-email#token=[A-Za-z0-9_-]{43}/.exec(message.text)![0]
+  await page.goto(link)
+  await expect(page).toHaveURL('http://localhost:5173/verify-email')
+  await page.getByLabel('Password', { exact: true }).fill('not the chosen passphrase')
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  await expect(page.getByRole('alert')).toContainText('Could not verify')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible()
+
+  await signIn(page)
+  await expect(page).toHaveURL(/\/overview$/)
+  await page.getByRole('button', { name: 'Account' }).click()
+  await expect(page.getByText(email)).toBeVisible()
+  await expect(page.getByText('Personal workspace')).toBeVisible()
+  await page.keyboard.press('Escape')
+  // A real CSRF-protected write and read through the new member's workspace.
+  await page.getByRole('link', { name: 'Policies' }).click()
+  // Disabling the only rule is refused with 409, which is only reached after CSRF passes.
+  const write = page.waitForResponse(r => r.request().method() === 'PATCH')
+  await page.getByRole('button', { name: 'Disable' }).first().click()
+  expect((await write).status()).toBe(409)
+  await page.reload()
+  await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in to Unleak' })).toBeVisible()
+  await page.goto('/overview')
+  await expect(page).toHaveURL(/\/sign-in$/)
+})
+
+test('repeat sign-up looks the same and creates nothing', async ({ page }) => {
+  const before = (await outbox()).length
+  await createAccount(page)
+  await expect.poll(async () => (await outbox()).length).toBe(before + 1)
+  const message = (await outbox()).at(-1)!
+  expect(message.subject).toBe('Unleak sign-up attempt')
+  expect(message.text).not.toContain('#token=')
+})
+
+test('Google sign-in still starts the OAuth redirect', async ({ page }) => {
+  await page.goto('/sign-in')
+  const start = page.waitForResponse(r => r.url() === 'http://localhost:8000/api/v1/auth/google/start')
+  const google = page.waitForRequest(r => r.url().startsWith('https://accounts.google.com/o/oauth2/v2/auth'))
+  await page.getByRole('button', { name: 'Sign in with Google' }).click()
+  expect((await start).status()).toBe(303)
+  await google
+})
+
+test('sign-in limit and narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  for (const path of ['/sign-in', '/create-account', '/verify-email']) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.goto('/sign-in')
+  await page.getByLabel('Email').fill('limited@example.test')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  const submit = page.getByRole('button', { name: 'Sign in', exact: true })
+  for (let attempt = 0; attempt < 11; attempt++) {
+    const response = page.waitForResponse(r => r.url().endsWith('/auth/login') && r.request().method() === 'POST')
+    await submit.click()
+    expect((await response).status()).toBe(attempt < 10 ? 401 : 429)
+  }
+  await expect(page.getByRole('alert')).toContainText('Too many attempts')
+})

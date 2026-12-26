@@ -14,8 +14,8 @@ from app.api.auth import require_local_peer
 from app.api.sessions import LIFETIME, SESSION, issue_session, set_session_cookie
 from app.config import Settings
 from app.console_identity import (
-    GOOGLE_ISSUER, new_console_token, provision_google_identity, token_digest,
-    verify_console_token,
+    GOOGLE_ISSUER, PasswordAccountExists, new_console_token, provision_google_identity,
+    token_digest, verify_console_token,
 )
 from app.db.models import ConsoleSession, OAuthAttempt
 
@@ -65,10 +65,10 @@ def verify_id_token(settings, encoded, jwks, nonce_digest):
     return claims
 
 
-def failure(request: Request, status=400):
+def failure(request: Request, status=400, reason="oauth"):
     if request.headers.get("sec-fetch-mode") == "navigate":
         origin = request.app.state.settings.console_origin
-        response = RedirectResponse(origin + "/sign-in?error=oauth", 303, headers=HEADERS)
+        response = RedirectResponse(origin + "/sign-in?error=" + reason, 303, headers=HEADERS)
     else:
         response = JSONResponse({"error": "sign_in_failed"}, status_code=status, headers=HEADERS)
     response.delete_cookie(FLOW, httponly=True, samesite="lax")
@@ -188,6 +188,8 @@ def google_router(settings: Settings) -> APIRouter:
             response.delete_cookie(FLOW, httponly=True, samesite="lax")
             set_session_cookie(response, session_token, int(LIFETIME.total_seconds()))
             return response
+        except PasswordAccountExists:
+            return failure(request, reason="password_account")
         except (PermissionError, ValueError, KeyError):
             return failure(request)
         except Exception:

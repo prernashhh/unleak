@@ -31,6 +31,7 @@ def offline_credentials(monkeypatch):
     monkeypatch.setenv("SIEVE_CONSOLE_AUTH", "local")
     monkeypatch.setenv("SIEVE_EXTERNAL_FORWARDING_ENABLED", "false")
     monkeypatch.setenv("SIEVE_EMAIL_ENABLED", "false")
+    monkeypatch.setenv("SIEVE_PASSWORD_AUTH_ENABLED", "false")
 
     def deny(*args, **kwargs):
         pytest.fail("Unexpected network access. Use a mocked transport.")

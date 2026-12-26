@@ -29,7 +29,7 @@
 - [x] Phase 1C: Initialize `frontend/` with React, TypeScript, Vite, Tailwind CSS, shadcn/ui foundation, React Router, TanStack Query, Lucide, layout/tokens, guardian mascot banner, `/health` status wiring, and Overview/Requests/Policies/Playground page shells (`Recharts`, `Vitest`, `Playwright` added in Phases 6–7)
 - [x] Phase 1D: Run `.github/workflows/ci.yml` on pushes and pull requests. Use Python 3.12, locked uv dependencies, verified Horizon files, isolated PostgreSQL, Alembic and Pytest. Run `npm ci`, lint and production build on Node.js 24.
 - **Acceptance Criteria**: `docker compose up` starts PostgreSQL cleanly; `alembic upgrade head` succeeds on an empty DB; single local workspace seeds idempotently; `/health` returns `200 OK`; frontend builds with zero TypeScript errors; database tests reject development targets and database name overrides before migration.
-- **Phase 1D verification**: Local locked sync dry run, fresh PostgreSQL 16 migration, repeated seed, Pytest, lint and production build passed. Clean installs and the hosted GitHub Actions run remain unverified.
+- **Phase 1D verification complete.** Local locked sync dry run, fresh PostgreSQL 16 migration, repeated seed, Pytest, lint and production build passed. Both hosted GitHub Actions jobs passed on `main`, including dependency installation.
 
 ## Phase 2: Gateway Engine
 - [x] Phase 2A: Local workspace key creation and revocation CLI, HMAC-SHA256 storage, constant-time Bearer verification and workspace identity dependency. Tests cover rejected credentials, revocation and isolation across colliding prefixes.

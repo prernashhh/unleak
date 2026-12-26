@@ -5,6 +5,7 @@ import { API_BASE_URL } from './health'
 
 export const googleMode = import.meta.env.VITE_GOOGLE_MODE === true
 export const sessionUrl = API_BASE_URL + '/api/v1/session'
+export const passwordAuth = import.meta.env.VITE_PASSWORD_AUTH === true
 export const trustedApi = API_BASE_URL === 'http://localhost:8000'
 export const sessionClient = new QueryClient()
 const client = sessionClient
