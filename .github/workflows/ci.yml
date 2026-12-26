@@ -54,6 +54,15 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --locked --dev
 
+      - name: Restore pinned Horizon files
+        uses: actions/cache@v4
+        with:
+          path: backend/artifacts/horizon
+          key: horizon-${{ hashFiles('backend/app/detection/onnx.py') }}
+
+      - name: Fetch missing Horizon files and verify digests
+        run: uv run python evaluate_transformers.py fetch-horizon
+
       - name: Run Alembic migrations on test database
         run: uv run python -m alembic upgrade head
 

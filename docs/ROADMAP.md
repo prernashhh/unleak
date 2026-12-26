@@ -27,7 +27,7 @@
 - [x] Phase 1A: Initialize `backend/` with `uv` (Python 3.12), FastAPI, Pydantic settings, modular package structure, `.env.example`, `.gitignore`, `GET /health`, and Pytest health test
 - [x] Phase 1B: Add SQLAlchemy, Alembic, Psycopg, `docker-compose.yml` for PostgreSQL (`127.0.0.1:5435`), baseline migration for Phase 0 schema, and idempotent single local workspace seed script (`app.db.seed`)
 - [x] Phase 1C: Initialize `frontend/` with React, TypeScript, Vite, Tailwind CSS, shadcn/ui foundation, React Router, TanStack Query, Lucide, layout/tokens, guardian mascot banner, `/health` status wiring, and Overview/Requests/Policies/Playground page shells (`Recharts`, `Vitest`, `Playwright` added in Phases 6–7)
-- [x] Phase 1D: Set up GitHub Actions CI workflow (`.github/workflows/ci.yml` with isolated test PostgreSQL, Alembic + Pytest, frontend `npm ci` + `lint` + `build`, and local test-DB isolation)
+- [x] Phase 1D: Run `.github/workflows/ci.yml` on pushes and pull requests. Use Python 3.12, locked uv dependencies, verified Horizon files, isolated PostgreSQL, Alembic and Pytest. Run `npm ci`, lint and production build on Node.js 24.
 - **Acceptance Criteria**: `docker compose up` starts PostgreSQL cleanly; `alembic upgrade head` succeeds on an empty DB; single local workspace seeds idempotently; `/health` returns `200 OK`; frontend builds with zero TypeScript errors; database tests reject development targets and database name overrides before migration.
 - **Phase 1D verification**: Local locked sync dry run, fresh PostgreSQL 16 migration, repeated seed, Pytest, lint and production build passed. Clean installs and the hosted GitHub Actions run remain unverified.
 
@@ -177,10 +177,10 @@
 
 [Plan](CONSOLE_AUTH.md#emailpassword-and-linked-sign-in-plan--7a13) · [Schema](DATABASE.md#phase-7a13-schema). Portfolio MVP. Password recovery, adding passwords to Google-only accounts, MFA, unlinking and advanced account management are deferred.
 
-- [x] **7A.13a Identity and credential foundation.** Revision `b7c1e4a90d52` with identity backfill, Argon2id policy and offline blocklist. Prototype routes removed. 492 backend tests passed in isolated containers. Development database not yet migrated.
-- [ ] **7A.13b Registration, verification and login.** Persistent per-account and per-client limits, Resend mail port, pending signups, Google email-collision guard. Test enumeration parity, pre-hijacking, replay, concurrency, fail-closed limits and zero network calls.
+- [x] **7A.13a Identity and credential foundation.** Revision `b7c1e4a90d52` with identity backfill, Argon2id policy and offline blocklist. Prototype routes removed. 492 backend tests passed in isolated containers.
+- [x] **7A.13b Registration, verification and login.** Revision `c4a8f2e61b37`, persistent per-account and per-client limits, Resend mail port, pending signups, Google email-collision guard. Sign-in, create-account and verify-email screens brought forward from 7A.13d and the unsupported password action removed. 522 isolated backend tests, 25 console, 4 mocked auth and 4 full-stack browser tests, lint and build passed. No live email sent. Off by default; development database not yet migrated to this revision.
 - [ ] **7A.13c Linking and password change.** Reauth, session-bound link flow. Test wrong email, used subject, session swap, stale reauth and session revocation.
-- [ ] **7A.13d Screens.** Sign in, create account, verify email, account. State that recovery is unsupported. Mocked Playwright journeys, mobile, both themes, reduced motion.
+- [ ] **7A.13d Screens.** Account page for password change and linking. Theme coverage for the three screens built in 7A.13b.
 - [ ] **7A.13e Review.** Full suites, leakage tests, SECURITY_AUDIT.md, then decide whether to enable.
 
 ## Phase 8: Deployment

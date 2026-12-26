@@ -4,7 +4,7 @@
 
 Unleak inspects prompts and replies between an application and its language model. Workspace rules can block credentials, redact personal data and flag attempts to override instructions. The audit trail contains metadata only.
 
-**Localhost console authentication.** Local mode opens the seeded workspace. For Google sign-in, see [manual setup and verification](docs/CONSOLE_AUTH.md#manual-google-sign-in) and the [authentication endpoints](docs/CONSOLE_AUTH.md#authentication-endpoints). Public demo access and email delivery remain disabled.
+**Localhost console authentication.** Local mode opens the seeded workspace. For Google sign-in, see [manual setup and verification](docs/CONSOLE_AUTH.md#manual-google-sign-in) and the [authentication endpoints](docs/CONSOLE_AUTH.md#authentication-endpoints). [Email and password sign-in](docs/CONSOLE_AUTH.md#manual-email-and-password-sign-in) is off by default. Public demo access remains disabled.
 
 **Phase 5F**: The gateway enforces workspace policies and records metadata-only audit events. External forwarding is off by default. [Controlled Groq activation](#controlled-groq-activation) is verified with mocked HTTP only.
 
@@ -178,7 +178,7 @@ GitHub Actions ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs on 
 - **`backend`**: Python 3.12 + `uv` (`uv.lock` cache), locked `uv sync --locked --dev`, an isolated `postgres:16-alpine` service (`sieve_test` with synthetic test credentials), `alembic upgrade head`, double `app.db.seed` idempotency check, and `pytest`.
 - **`frontend`**: Node.js 24 (`package-lock.json` cache), `npm ci`, `npm run lint` (`oxlint`), and `npm run build` (`tsc -b && vite build`).
 
-CI sets both `SIEVE_DATABASE_URL` and `SIEVE_TEST_DATABASE_URL` to the job's disposable PostgreSQL service. `UV_LOCKED=true` enforces the lockfile across backend commands.
+CI sets both `SIEVE_DATABASE_URL` and `SIEVE_TEST_DATABASE_URL` to the job's disposable PostgreSQL service. `UV_LOCKED=true` enforces the lockfile across backend commands. Before migrations, `evaluate_transformers.py fetch-horizon` downloads missing model files from Hugging Face and checks the pinned digests even on cache hits. No provider secrets are needed.
 
 For local Pytest runs, provision a separate database named `test` or ending in `_test` and set `SIEVE_TEST_DATABASE_URL` (default database `sieve_test` on port 5435). Before migrations, the fixture rejects the development database `sieve`, embedded connection strings and `dbname` overrides.
 
