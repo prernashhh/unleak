@@ -48,6 +48,9 @@ function Account({ member }: { member: Member }) {
       {open && <div className="surface absolute top-full right-0 z-30 mt-3 max-h-[70dvh] w-[min(19rem,85vw)] space-y-3 overflow-y-auto p-4 text-sm shadow-lg">
         <p className="font-semibold [overflow-wrap:anywhere]">{member.email}</p>
         <p className="text-muted [overflow-wrap:anywhere]">{member.workspace_name} · <span className="capitalize">{member.role}</span></p>
+        {member.role === 'owner' && <ButtonLink className="w-full" to="/api-keys" onClick={() => setOpen(false)}>
+          API Keys
+        </ButtonLink>}
         <Button className="w-full" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           {signOut.isPending ? 'Signing out…' : 'Sign out'}
         </Button>

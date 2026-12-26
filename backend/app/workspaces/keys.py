@@ -25,11 +25,12 @@ def key_digest(token: str, pepper: str) -> str:
     return hmac.digest(pepper.encode(), token.encode(), "sha256").hex()
 
 
-def create_key(session: Session, workspace_id: UUID, name: str, pepper: str) -> tuple[UUID, str]:
+def create_key(session: Session, workspace_id: UUID, name: str, pepper: str,
+               *, expires_at: datetime | None = None) -> tuple[UUID, str]:
     prefix = f"sv_live_{secrets.token_hex(4)}"
     token = f"{prefix}_{secrets.token_urlsafe(32)}"
     key = ApiKey(workspace_id=workspace_id, name=name, key_prefix=prefix,
-                 key_hash=key_digest(token, pepper))
+                 key_hash=key_digest(token, pepper), expires_at=expires_at)
     session.add(key)
     session.flush()
     return key.id, token

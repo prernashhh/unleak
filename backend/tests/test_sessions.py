@@ -1,7 +1,7 @@
 """Session and workspace authorization against transactional PostgreSQL fixtures."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,12 +11,13 @@ from sqlalchemy.orm import sessionmaker
 from app.api.sessions import SESSION, issue_session
 from app.config import Settings
 from app.console_identity import GOOGLE_ISSUER, provision_google_identity
-from app.db.models import ConsoleSession, Policy, User, WorkspaceMember
+from app.db.models import ApiKey, ConsoleSession, Policy, User, WorkspaceMember
 from app.detection.injection import InjectionScanner
 from app.main import create_app
-from app.workspaces.keys import create_key
+from app.workspaces.keys import authenticate, create_key, key_digest
 
 INFO = "/api/v1/session"
+KEYS = "/api/v1/api-keys"
 SWITCH = INFO + "/workspace"
 POLICIES = "/api/v1/policies"
 PLAY = "/api/v1/playground/inspect"
@@ -51,6 +52,69 @@ def console(db_session):
 
 def headers(client):
     return {"Origin": ORIGIN, "X-Sieve-CSRF": client.get(INFO).json()["csrf_token"]}
+
+
+def test_owner_key_lifecycle(console, db_session, caplog):
+    client, first, other = console
+    auth = headers(client)
+    foreign, _ = create_key(db_session, other.workspace_id, "private", PEPPER)
+    assert client.delete(f"{KEYS}/{foreign}", headers=auth).status_code == 404
+    assert client.get(KEYS).json() == []
+    expires = datetime.now(UTC) + timedelta(days=1)
+    response = client.post(KEYS, headers=auth, json={
+        "name": "  Build service  ", "expires_at": expires.isoformat(),
+    })
+    assert response.status_code == 201 and response.headers["cache-control"] == "no-store"
+    token = response.json()["key"]
+    key_id = UUID(response.json()["id"])
+    row = db_session.get(ApiKey, key_id)
+    assert row.workspace_id == first.workspace_id and row.expires_at == expires
+    assert row.key_hash == key_digest(token, PEPPER)
+    assert token not in repr(vars(row))
+    assert authenticate(db_session, token, PEPPER).api_key_id == key_id
+    listing = client.get(KEYS)
+    assert listing.headers["cache-control"] == "no-store"
+    assert token not in listing.text and row.key_hash not in listing.text
+    assert [item["name"] for item in listing.json()] == ["Build service"]
+    assert client.post(KEYS, headers=auth, json={"name": token}).status_code == 422
+    path = f"{KEYS}/{key_id}"
+    assert client.delete(path).status_code == 403
+    assert client.delete(path, headers=auth).status_code == 204
+    assert client.delete(path, headers=auth).status_code == 404
+    assert client.get(KEYS).json()[0]["revoked_at"]
+    assert authenticate(db_session, token, PEPPER) is None
+    assert token not in caplog.text
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor"])
+def test_keys_require_owner(console, db_session, role):
+    client, first, _ = console
+    key, _ = create_key(db_session, first.workspace_id, "private", PEPPER)
+    db_session.get(WorkspaceMember, (first.workspace_id, first.user_id)).role = role
+    db_session.flush()
+    auth = headers(client)
+    assert client.get(KEYS).status_code == 403
+    assert client.post(KEYS, headers=auth, json={"name": "test"}).status_code == 403
+    assert client.delete(f"{KEYS}/{key}", headers=auth).status_code == 403
+
+
+def test_key_validation_and_expiry(console, db_session):
+    client, _, other = console
+    auth = headers(client)
+    for invalid in ({"name": " "}, {"name": "x"*121}, {"workspace_id": str(other.workspace_id)},
+                    {"expires_at": "2020-01-01T00:00:00Z"}, {"expires_at": "2099-01-01T10:00"}):
+        assert client.post(KEYS, headers=auth, json={"name": "test", **invalid}).status_code == 422
+    for bad in ({"Origin": ORIGIN}, {**auth, "Origin": "null"}, {**auth, "X-Sieve-CSRF": "bad"}):
+        assert client.post(KEYS, headers=bad, json={"name": "test"}).status_code == 403
+    assert client.get(KEYS).json() == []
+    result = client.post(KEYS, headers=auth, json={"name": "temporary"}).json()
+    row = db_session.get(ApiKey, UUID(result["id"]))
+    assert row.expires_at is None
+    row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.flush()
+    assert authenticate(db_session, result["key"], PEPPER) is None
+    client.cookies.clear()
+    assert client.get(KEYS).status_code == 401
 
 
 def test_logout_and_replay(console, db_session):

@@ -108,6 +108,24 @@ Vite reads root `VITE_*` values into public code. Never prefix a credential with
 
 These supplied registrations match the backend defaults exactly. This is an offline comparison, not a Google console or live sign-in test. Keep both browser URLs on `localhost`. Different ports require credentialed CORS. Do not substitute `127.0.0.1`, use a Docker hostname or append a slash to the callback. Docker can stay published on loopback. Register separate HTTPS URLs and a separate client for production.
 
+## Gateway API keys
+
+In authenticated console mode, only the selected workspace's owner can use these routes. Writes require the exact console Origin and session-bound `X-Sieve-CSRF`. The workspace comes from the session. Responses use `Cache-Control: no-store`.
+
+| Route | Result |
+| --- | --- |
+| `GET /api/v1/api-keys` | Names, IDs, public prefixes, activity flag and creation, expiration, last use and revocation times. No secret or digest. |
+| `POST /api/v1/api-keys` | Send `name` (1–120 characters) and optional `expires_at` (future timestamp with time zone). Returns `201` with `id` and the one-time `key` after commit. |
+| `DELETE /api/v1/api-keys/{id}` | Revokes the key immediately. Returns `204` or `404` for an unknown, foreign or already revoked ID. |
+
+### Manual mock gateway check
+
+1. Use the localhost member setup above with a private `SIEVE_GATEWAY_KEY_PEPPER` of at least 32 characters, the mock provider and external forwarding disabled. Sign in as an owner.
+2. Open **Account → API Keys → Create API key**. Enter a descriptive name without credentials. Optionally choose a future local time. Copy the secret before closing the dialog. If lost, revoke the key and create another.
+3. In a private PowerShell 7 session with tracing off, run `$env:SIEVE_GATEWAY_KEY = Read-Host -MaskInput 'Gateway key'` and paste at the prompt. Clear the clipboard. Copy and run the page's PowerShell example. Expect `chat.completion` and a gateway event in Requests.
+4. Reload API Keys. Check the prefix and last use. Confirm the full key is gone. Cancel a revocation, then revoke and confirm. Repeat the example and expect HTTP 401. Run `Remove-Item Env:SIEVE_GATEWAY_KEY`.
+5. For expiry, repeat with a short future time and leave the key unrevoked. After the deadline, expect **Expired** and HTTP 401. Editors and viewers should see no API Keys link.
+
 ## Local verification
 
 ### Manual Google sign-in

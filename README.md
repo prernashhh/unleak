@@ -107,6 +107,8 @@ Open any printed details link or refresh [Requests](http://localhost:5173/reques
 
 ## Local gateway keys
 
+Signed-in workspace owners can open **Account → API Keys** to create, copy and revoke keys. See the [mock gateway walkthrough](docs/CONSOLE_AUTH.md#gateway-api-keys). The unauthenticated local console keeps key management in the CLI.
+
 From `backend/`, generate a pepper once with `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Set `SIEVE_GATEWAY_KEY_PEPPER` privately in the environment shared by the CLI and API. Changing it invalidates existing keys.
 
 After migrations and workspace seeding, run `uv run python -m app.workspaces.cli create my-app`. Save the key from stdout immediately and keep its UUID from stderr for revocation. Avoid logging the output. Revoke with `uv run python -m app.workspaces.cli revoke <UUID>`. Both commands default to the seeded workspace and accept `--workspace <slug>` before the subcommand.

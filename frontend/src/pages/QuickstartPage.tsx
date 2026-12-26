@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 const create = `$gatewayKey = docker compose exec -T backend python -m app.workspaces.cli create quickstart
 if ($LASTEXITCODE -ne 0 -or -not $gatewayKey) { throw "Key creation failed" }`
 
-const request = `$body = @{
+export const mockRequest = `$body = @{
   model = 'mock-echo-v1'
   messages = @(@{
     role = 'user'
@@ -35,7 +35,7 @@ const revoke = `$keyId = Read-Host 'Key ID (UUID)'
 docker compose exec -T backend python -m app.workspaces.cli revoke $keyId
 Remove-Variable gatewayKey`
 
-function Example({ code, label }: { code: string; label: string }) {
+export function Example({ code, label }: { code: string; label: string }) {
   const [feedback, setFeedback] = useState('')
   async function copy() {
     try {
@@ -82,7 +82,7 @@ export function QuickstartPage() {
           <p>Use the workspace key for Bearer authentication. The gateway accepts non-streaming text messages.</p>
           <p>A successful call returns <code>chat.completion</code>. Review the decision and timings in <Link className="font-semibold underline" to="/requests?source=gateway">Requests</Link>.</p>
         </div>
-        <Example code={request} label="gateway request" />
+        <Example code={mockRequest} label="gateway request" />
       </section>
       <section className="grid items-start gap-4 border-t border-line pt-6 lg:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)] lg:gap-10">
         <div className="space-y-3">

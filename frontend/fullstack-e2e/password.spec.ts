@@ -16,18 +16,18 @@ test.beforeEach(async ({ page }) => {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
 })
 
-async function signIn(page: Page, secret = password) {
+async function signIn(page: Page, secret = password, address = email) {
   await page.goto('/sign-in')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Email').fill(address)
   await page.getByLabel('Password', { exact: true }).fill(secret)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
-async function createAccount(page: Page) {
+async function createAccount(page: Page, address = email) {
   await page.goto('/sign-in')
   await page.getByRole('link', { name: 'Create an account' }).click()
   await expect(page.getByText('Password recovery is not supported.')).toBeVisible()
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Email').fill(address)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByLabel('Confirm password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
@@ -90,6 +90,61 @@ test('Google sign-in still starts the OAuth redirect', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign in with Google' }).click()
   expect((await start).status()).toBe(303)
   await google
+})
+
+test('owner issues a one-time key, calls the mock gateway and revokes access', async ({ page }) => {
+  const address = 'keys@example.test'
+  await createAccount(page, address)
+  const message = (await outbox()).find(m => m.to === address)!
+  await page.goto(/http:\/\/localhost:5173\/verify-email#token=[A-Za-z0-9_-]{43}/.exec(message.text)![0])
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible()
+  await signIn(page, password, address)
+  await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByRole('link', { name: 'API Keys' }).click()
+  await expect(page.getByText('No API keys yet')).toBeVisible()
+  // Exercise copy without sending test credentials to the system clipboard.
+  await page.evaluate(() => {
+    let value = ''
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async (text: string) => { value = text }, readText: async () => value,
+    } })
+  })
+  await page.getByRole('button', { name: 'Create API key' }).click()
+  await page.getByLabel('Key name').fill('Release service')
+  await page.getByLabel(/Expiration/).fill('2099-01-01T12:00')
+  await page.getByRole('button', { name: 'Create key' }).click()
+  await page.getByRole('button', { name: 'Copy key' }).click()
+  const key = await page.evaluate(() => navigator.clipboard.readText())
+  expect(key.startsWith('sv_live_')).toBe(true)
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Copy gateway request' }).click()
+  const example = await page.evaluate(() => navigator.clipboard.readText())
+  expect(example.includes(key)).toBe(false)
+  expect(example).toContain('$env:SIEVE_GATEWAY_KEY')
+  expect(example).toContain('/v1/chat/completions')
+  const gateway = () => page.evaluate(async token => {
+    const response = await fetch('http://localhost:8000/v1/chat/completions', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'mock-echo-v1', messages: [
+        { role: 'user', content: 'Summarize modular architecture boundaries.' },
+      ], stream: false }),
+    })
+    return { status: response.status, object: (await response.json()).object }
+  }, key)
+  expect(await gateway()).toEqual({ status: 200, object: 'chat.completion' })
+  await page.reload()
+  await expect(page.getByText(/Last used/)).toBeVisible()
+  expect(await page.evaluate(token => [document.body.innerText, JSON.stringify(localStorage),
+    JSON.stringify(sessionStorage)].some(value => value.includes(token)), key)).toBe(false)
+  await page.getByRole('button', { name: 'Revoke' }).click()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Revoke' }).click()
+  await page.getByRole('button', { name: 'Revoke key' }).click()
+  await expect(page.getByText('Revoked', { exact: true })).toBeVisible()
+  expect((await gateway()).status).toBe(401)
 })
 
 test('sign-in limit and narrow screens', async ({ page }) => {

@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.auth import ConsoleBoundary, docker_console_peer
+from app.api.api_keys import router as api_keys_router
 from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if google:
         application.include_router(google_router(resolved_settings))
         application.include_router(sessions_router)
+        application.include_router(api_keys_router)
         if resolved_settings.password_auth_enabled:
             application.include_router(password_router(resolved_settings))
             application.state.mailer = create_mailer(resolved_settings)

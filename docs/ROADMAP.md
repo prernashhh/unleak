@@ -38,7 +38,7 @@
 - [x] Phase 2D: Limit each mock provider call to one attempt with a positive, finite `SIEVE_PROVIDER_TIMEOUT_SECONDS` (default 30). Preserve caller cancellation, revalidate responses and return sanitized errors for rate limits (429), invalid responses or unexpected failures (502), unavailability (503) and timeouts (504). External forwarding remains disabled.
 - [x] Phase 2E: Add the HTTPX Groq adapter with a fixed endpoint, environment-only credentials and mocked success, malformed response, authentication, rate limit and timeout tests. Gateway routing remains mock-only.
 - [ ] Implement 5-stage checkpoint trace structure
-- [ ] Expose local-only API key management endpoints
+- [x] Expose key management to authenticated localhost workspace owners (7A.7).
 - **Acceptance Criteria**: Valid gateway key authenticates and proxies non-streaming text requests to `MockProvider` in `< 50 ms` p95 overhead; unsupported features (`stream=true`, tools, multimodal) return explicit `400`/`422` errors; missing/invalid/revoked keys return `401`; cross-workspace key/resource access returns `404`; raw API keys never appear in DB or logs (verified by Pytest).
 
 ## Phase 3: Data Protection
@@ -158,7 +158,8 @@
 - [x] **7A.10a Member sign-in, advanced before 7A.7.** Connected Google navigation, protected routes, session bootstrap, identity, viewer restrictions, credentialed requests, CSRF, expiry and logout. Workspace changes reset cached data and drafts. Passed 479 isolated Linux backend tests, 24 local dashboard browser tests, 3 mocked authentication journeys on both Vite dev and the production preview, lint and both builds. [Manual sign-in and endpoint checks](CONSOLE_AUTH.md#manual-google-sign-in) remain available for a live Google test.
 - [x] **Sign-in navigation.** Replaced the header health indicator with account controls. Google sign-in also creates first-time accounts. In local mode, `/sign-in` explains setup instead of redirecting home. Verified the running localhost Google form in Chrome without submitting it, three mocked authentication journeys, lint and production build.
 - [x] **Browser tab.** Keep the logo and use only Unleak as the title.
-- [ ] **7A.7 Membership and keys.** Owner-only single-use invitations, role changes, removal and key lifecycle. Test expiry, verified-recipient matching, revocation and one-time key display. Manual invites work without delivery.
+- [x] **7A.7 Gateway keys.** Owner-only listing, one-time creation, optional expiry and confirmed revocation. Verified workspace and CSRF enforcement, mobile layout and a [mock gateway request before and after revocation](CONSOLE_AUTH.md#gateway-api-keys).
+- [ ] **7A.7 Membership.** Owner-only single-use invitations, role changes and removal. Test expiry, verified-recipient matching and revocation. Manual invites work without delivery.
 - [ ] **7A.8 Anonymous demo.** Provision expiring synthetic workspaces with rate limits. Two concurrent visitors cannot see each other, reach member data, create keys, send mail or forward prompts.
 - [ ] **7A.9 Optional Resend.** Add preference and delivery migrations. Test all four message types with mocked transport, opt-in alerts, quotas, deduplication, failure isolation and zero calls when disabled.
 - [ ] **7A.10b Member console.** Add the workspace picker, invitation acceptance and owner-only membership controls after 7A.7. Test cache clearing and keyboard navigation.

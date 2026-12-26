@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 
 import { googleMode, MemberContext, passwordAuth, sessionClient, useSession, type Member } from '@/api/session'
 import { AppLayout } from '@/components/AppLayout'
+import { ApiKeysPage } from '@/pages/ApiKeysPage'
 import { OverviewPage } from '@/pages/OverviewPage'
 import { PlaygroundPage } from '@/pages/PlaygroundPage'
 import { PoliciesPage } from '@/pages/PoliciesPage'
@@ -70,6 +71,7 @@ export function App() {
             <Route path="/policies" element={<PoliciesPage />} />
             <Route path="/playground" element={<PlaygroundPage />} />
             <Route path="/quickstart" element={<QuickstartPage />} />
+            <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

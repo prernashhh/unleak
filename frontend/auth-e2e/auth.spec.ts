@@ -92,11 +92,49 @@ test('protected page, Google form, callback, CSRF, workspace change and logout',
   await expect(page.getByText('Alpha rules')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0)
   await account.click()
+  await expect(page.getByRole('link', { name: 'API Keys' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
   expect(signedIn).toBe(false)
   expect(errors).toEqual([])
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(csrf)
+})
+
+test('API keys adapt to narrow screens, expiry and role restrictions', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  let role = 'owner'
+  let reads = 0
+  await page.route(api + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/session')) return route.fulfill({ json: {
+      user_id: 'one', workspace_id: 'two', workspace_name: 'Example', role,
+      email: 'owner@example.test', csrf_token: 'a'.repeat(64),
+      idle_expires_at: new Date(Date.now() + 1800000), absolute_expires_at: new Date(Date.now() + 43200000),
+    } })
+    if (path.endsWith('/api-keys')) {
+      reads++
+      return route.fulfill({ json: [{
+        id: 'fixture', name: 'x'.repeat(120), key_prefix: 'sv_live_12345678', is_active: true,
+        created_at: '2025-01-01T00:00:00Z', expires_at: '2025-01-02T00:00:00Z',
+        revoked_at: null, last_used_at: null,
+      }] })
+    }
+    return route.fulfill({ json: { total: 0, items: [], total_requests: 0 } })
+  })
+  await page.goto('/api-keys')
+  await expect(page.getByText('Expired', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Create API key' }).click()
+  await expect(page.getByLabel('Key name')).toBeFocused()
+  expect(await page.getByRole('dialog').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  role = 'editor'
+  await page.reload()
+  await expect(page).toHaveURL(/\/overview$/)
+  expect(reads).toBe(1)
 })
 
 test('failed bootstrap, retry, cancellation and mobile theme', async ({ page }) => {
