@@ -1,8 +1,10 @@
-# Sieve
+# Unleak
 
 > **Think freely. Share safely.**
 
-Sieve is a developer-focused AI Security Gateway that sits between client applications and large language model (LLM) providers. It inspects prompts and responses, detects sensitive data and prompt injection attempts, enforces deterministic workspace policies, and records sanitized security events.
+Unleak inspects prompts and replies between an application and its language model. Workspace rules can block credentials, redact personal data and flag attempts to override instructions. The audit trail contains metadata only.
+
+**Localhost console authentication.** Local mode opens the seeded workspace. For Google sign-in, see [manual setup and verification](docs/CONSOLE_AUTH.md#manual-google-sign-in) and the [authentication endpoints](docs/CONSOLE_AUTH.md#authentication-endpoints). Public demo access and email delivery remain disabled.
 
 **Phase 5F**: The gateway enforces workspace policies and records metadata-only audit events. External forwarding is off by default. [Controlled Groq activation](#controlled-groq-activation) is verified with mocked HTTP only.
 
@@ -25,7 +27,7 @@ docker compose exec backend python -m app.db.seed
 
 Compose keeps the existing `sieve_pgdata` volume and connects through `postgres:5432`. The optional root `.env` supplies settings. The Linux Python 3.12 environment lives in `/opt/venv`, separate from Windows. Uvicorn reloads changes under `backend/app`. Rebuild after dependency changes.
 
-For the frontend, run `npm ci` once in `frontend/`, then `npm run dev` and open `http://localhost:5173`. The default API URL is `http://127.0.0.1:8000`.
+For the frontend, run `npm ci` once in `frontend/`, then `npm run dev` and open `http://localhost:5173`. The current code falls back to `http://127.0.0.1:8000`. The Phase 7A template uses `http://localhost:8000` so the browser uses the same hostname throughout sign-in.
 
 Keep the backend port published only on `127.0.0.1`. Docker may present host traffic to Uvicorn with the bridge gateway address. Development Compose sets `SIEVE_CONSOLE_DOCKER_BRIDGE=true` and disables proxy IP trust. The local console accepts that one peer only when a unique Docker default gateway can be resolved at startup. Native and production configurations do not use this exception. Host, Origin, workspace and local-only checks still apply. Never expose this development configuration through a public port or reverse proxy.
 

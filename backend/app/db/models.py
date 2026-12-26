@@ -14,8 +14,10 @@ from sqlalchemy import (
     Double,
     FetchedValue,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -63,6 +65,121 @@ class Workspace(Base):
     )
     security_events: Mapped[list[SecurityEvent]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan"
+    )
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    issuer: Mapped[str | None] = mapped_column(String(64))
+    subject: Mapped[str | None] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(320))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject"),
+        CheckConstraint("issuer = 'https://accounts.google.com'", name="google"),
+        CheckConstraint("btrim(subject) <> '' AND btrim(email) <> ''", name="identity"),
+        CheckConstraint("(issuer IS NULL) = (subject IS NULL)", name="identity_pair"),
+    )
+
+
+class UserIdentity(Base):
+    __tablename__ = "user_identities"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(16))
+    issuer: Mapped[str] = mapped_column(String(64))
+    subject: Mapped[str] = mapped_column(String(255))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject"),
+        UniqueConstraint("user_id", "provider"),
+        CheckConstraint(
+            "provider = 'google' AND issuer = 'https://accounts.google.com' AND btrim(subject) <> ''",
+            name="google",
+        ),
+    )
+
+
+class PasswordCredential(Base):
+    __tablename__ = "password_credentials"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    login_email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("login_email = lower(login_email)", name="normalized"),
+        CheckConstraint("password_hash LIKE '$argon2id$%'", name="argon2id"),
+    )
+
+
+class ConsolePassword(Base):
+    __tablename__ = "console_passwords"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    login_email: Mapped[str] = mapped_column(String(320), unique=True)
+    salt: Mapped[bytes] = mapped_column(LargeBinary)
+    scrypt_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    __table_args__ = (
+        CheckConstraint("octet_length(salt) = 16 AND octet_length(scrypt_hash) = 32", name="lengths"),
+    )
+
+
+class WorkspaceMember(Base):
+    __tablename__ = "workspace_members"
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        Index("ix_workspace_members_user_id", "user_id"),
+        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="role"),
+    )
+
+
+class OAuthAttempt(Base):
+    __tablename__ = "oauth_attempts"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    state_digest: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    nonce_digest: Mapped[bytes] = mapped_column(LargeBinary)
+    binding_digest: Mapped[bytes] = mapped_column(LargeBinary)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        Index("ix_oauth_attempts_expires_at", "expires_at"),
+        CheckConstraint("expires_at > issued_at AND expires_at <= issued_at + interval '5 minutes'", name="expiry"),
+        CheckConstraint("consumed_at >= issued_at AND consumed_at < expires_at", name="consumed"),
+        CheckConstraint("octet_length(state_digest) = 32", name="state_digest"),
+        CheckConstraint("octet_length(nonce_digest) = 32", name="nonce_digest"),
+        CheckConstraint("octet_length(binding_digest) = 32", name="binding_digest"),
+    )
+
+
+class ConsoleSession(Base):
+    __tablename__ = "console_sessions"
+    google_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(String(16))
+    token_digest: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    idle_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    absolute_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(["workspace_id", "user_id"], ["workspace_members.workspace_id", "workspace_members.user_id"], ondelete="CASCADE"),
+        Index("ix_console_sessions_user_id", "user_id"),
+        Index("ix_console_sessions_idle_expires_at", "idle_expires_at"),
+        CheckConstraint("kind = 'member'", name="member"),
+        CheckConstraint("issued_at <= last_seen_at AND last_seen_at < idle_expires_at AND idle_expires_at <= absolute_expires_at", name="lifetime"),
+        CheckConstraint("idle_expires_at <= last_seen_at + interval '30 minutes'", name="idle"),
+        CheckConstraint("absolute_expires_at <= issued_at + interval '12 hours'", name="absolute"),
+        CheckConstraint("revoked_at >= issued_at", name="revoked"),
+        CheckConstraint("octet_length(token_digest) = 32", name="token_digest"),
     )
 
 

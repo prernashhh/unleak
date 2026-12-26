@@ -1,4 +1,4 @@
-"""Read-only local console endpoints for Overview and Requests."""
+"""Read-only workspace endpoints for Overview and Requests."""
 
 from typing import Annotated
 from uuid import UUID
@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_local_console_workspace
+from app.api.sessions import console_workspace
 from app.api.errors import ConsoleValidationRoute, GatewayError, invalid_parameters
 from app.audit import queries
 from app.db.session import get_db_session
@@ -14,7 +14,7 @@ from app.gateway.schemas import ErrorDetail
 
 
 router = APIRouter(prefix="/api/v1", tags=["audit"], route_class=ConsoleValidationRoute)
-WorkspaceId = Annotated[UUID, Depends(require_local_console_workspace)]
+WorkspaceId = Annotated[UUID, Depends(console_workspace)]
 Database = Annotated[Session, Depends(get_db_session)]
 
 

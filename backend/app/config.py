@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     console_local_only: bool = True
+    console_auth: Literal["local", "google"] = "local"
+    console_origin: str = "http://localhost:5173"
+    google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
+    google_client_id: str = Field(default="", validation_alias="GOOGLE_CLIENT_ID", repr=False, exclude=True)
+    google_client_secret: SecretStr = Field(
+        default=SecretStr(""), validation_alias="GOOGLE_CLIENT_SECRET", repr=False, exclude=True
+    )
     console_docker_bridge: bool = False
     default_workspace_name: str = "Local Default"
     default_workspace_slug: str = "local-default"
@@ -48,6 +55,7 @@ class Settings(BaseSettings):
     )
     db_echo: bool = False
     gateway_key_pepper: SecretStr = Field(default=SecretStr(""), repr=False)
+    console_session_pepper: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
     groq_api_key: SecretStr = Field(
         default=SecretStr(""), validation_alias="GROQ_API_KEY", repr=False, exclude=True
     )

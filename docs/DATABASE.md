@@ -136,3 +136,46 @@ Normalized findings linked to an audit event (category and counts only, never ma
 - `policies`: `(workspace_id, is_enabled, priority)`.
 - `security_events`: `(workspace_id, created_at DESC)` for Overview and Requests pagination; `(workspace_id, decision, created_at DESC)`.
 - `detection_findings`: `(workspace_id, event_id)`.
+
+## Phase 7A planned migrations
+
+Revision `f2148c5b7d03` follows `30be02f7a912`. It adds the first three groups below without backfilling ownership. Apply with `docker compose exec backend python -m alembic upgrade head`. Downgrading to the previous revision drops all four new tables and their data. Use a disposable database for rollback checks.
+
+Sessions reference the exact membership pair and cascade on removal. Database checks cap attempts at five minutes and member sessions at 30 minutes idle and 12 hours absolute. Digests are 32-byte binary values. The backend checks expiry, single-use OAuth attempts and current roles. Revision `af82d0413ac6` revokes existing inactive users’ sessions and adds a trigger to revoke all sessions on deactivation in the same transaction. Reactivation and migration downgrade never restore revoked sessions.
+
+| Revision group | Data and constraints |
+| --- | --- |
+| Identity | `users` with unique canonical `(issuer, subject)`, verified email, active status and login timestamps. No password or Google token columns. |
+| Membership | `workspace_members` with unique `(workspace_id, user_id)`, checked owner, editor or viewer role, joined time and user index. Serialize last-owner changes. Insert first membership with workspace, baseline policy and mock routing in one transaction. |
+| Sessions | `oauth_attempts` with unique state digest, nonce and binding digests, expiry and consumed time. Consume once via conditional update. `console_sessions` with unique token digest, user, workspace, kind, issued, last seen, idle and absolute expiry, revocation time. Index user and expiry. Validate active membership on every access. |
+| Controls | `rate_limits` with scope, keyed client or recipient digest, window start, atomic count and expiry. `auth_events` with action, outcome, timestamp and applicable internal actor and workspace IDs. Keep pre-login events outside tenant audit queries. |
+| Invitations | `invitations` with workspace, inviter, intended email, checked role, unique token digest, expiry, accepted and revoked times. Match the verified email and consume in the membership transaction. Purge expired addresses. |
+| Demo | Add workspace kind and expiry. Existing workspaces remain private. Demo sessions reference only a demo workspace and have no user. Member sessions require a user and a private workspace. Enforce matching kinds. Clean up expired demo sessions and their fixtures only. |
+| Notifications | `notification_preferences` keyed by membership and category, with opt-in and threshold. `notification_deliveries` stores workspace, internal recipient ID or digest, event kind, unique deduplication key, timestamp and fixed status. Index rate windows. No message bodies, provider responses or raw tokens. |
+
+Keep existing keys, counters, audit records and UUIDs intact. No implicit claim on the seeded workspace. If ownership transfer is needed, plan an explicit operator action. Test upgrades and rollback on a disposable copy, concurrent first login, replay, isolation, expiry cleanup and last-owner protection.
+
+## Phase 7A.13 schema
+
+Contract: [CONSOLE_AUTH.md](CONSOLE_AUTH.md#emailpassword-and-linked-sign-in-plan--7a13).
+
+**Built: revision `b7c1e4a90d52`** (after `ae0520a718b3`).
+
+| Table or change | Data and constraints |
+| --- | --- |
+| `user_identities` | `user_id` FK cascade, `provider` checked `google`, canonical `issuer`, `subject`, `linked_at`. Unique `(issuer, subject)` and `(user_id, provider)`. Backfilled from existing users. |
+| `users` | `issuer` and `subject` nullable, both set or both null. Existing values kept. `email` stays non-unique. |
+| `password_credentials` | `user_id` PK and FK cascade, unique lowercase `login_email`, `password_hash` checked as Argon2id, `changed_at`. |
+
+No existing row is changed or removed; sessions, memberships and keys are untouched. Downgrade refuses while any user lacks a Google identity or any password credential exists. `console_passwords` is unused legacy data.
+
+**Planned**
+
+| Milestone | Change |
+| --- | --- |
+| 7A.13b | `rate_limits` (scope, keyed bucket digest, window, atomic count, expiry) and `pending_registrations` (normalized email, Argon2id hash, unique token digest, expiry). |
+| 7A.13c | `oauth_attempts` gains `intent`, `user_id`, `session_id`; `console_sessions` gains `password_verified_at`. |
+
+### Production database requirements
+
+Use private networking, verified TLS, separate least-privilege application and migration credentials, encrypted storage and backups, bounded pools and query timeouts. Separate production from development and tests. Define retention and purge schedules for attempts, sessions, invitations, demo fixtures and delivery metadata. Monitor capacity and failed migrations. Rehearse backup restoration and migration rollback before rollout. No new service is required locally.

@@ -42,7 +42,7 @@ export function GettingStarted() {
           <h2 id="guide-title" className="text-2xl font-bold">Your first inspection</h2>
           <Button variant="ghost" className="size-11 shrink-0 p-0" onClick={dismiss} aria-label="Dismiss guide"><X size={20} /></Button>
         </div>
-        <p className="mt-3">Sieve checks prompts for credentials, personal data and prompt injection. Your policies determine the outcome.</p>
+        <p className="mt-3">Unleak checks prompts for credentials, personal data and prompt injection. Your policies determine the outcome.</p>
         <ol className="my-6 list-decimal space-y-3 pl-5 text-sm">
           <li>Run the demo to see where a request can be blocked.</li>
           <li>In Playground, select PII and press <strong>Inspect prompt</strong>.</li>

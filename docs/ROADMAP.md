@@ -11,7 +11,7 @@
 | 4 | Threat detection | Completed on synthetic criteria |
 | 5 | Policy enforcement | In progress |
 | 6 | Product interface | Pending |
-| 7 | Security and reliability | Pending |
+| 7 | Security and reliability | Phase 7A planning complete |
 | 8 | Deployment | Pending |
 
 ---
@@ -144,12 +144,44 @@
 - **Acceptance Criteria**: All five routes render cleanly with zero console errors; Vitest component tests pass; WCAG AA contrast checks pass on primary surfaces; interactive checkpoint visibly steps through all 5 stages and respects `prefers-reduced-motion`.
 
 ## Phase 7: Security and Reliability
+
+### Phase 7A: Unleak and console access
+
+[Authentication and configuration](CONSOLE_AUTH.md) · [Architecture](ARCHITECTURE.md) · [Schema](DATABASE.md#phase-7a-planned-migrations) · [Landing page](DESIGN.md#public-landing-page)
+
+- [x] **7A.1 Plan and templates.** Google OAuth 2.0 and OIDC, PostgreSQL sessions, isolated workspaces, demo, optional Resend and public Unleak branding approved. Reviewed supplied localhost URLs offline. No feature implementation or provider validation.
+- [x] **7A.2 Google identity and session storage.** Revision `f2148c5b7d03`, atomic private workspace provisioning and keyed token digests. Linux Docker backend passed 440 tests including 11 new cases covering migration rollback, gateway data preservation, concurrent first login, identity uniqueness, membership isolation and session constraints. Local console access unchanged.
+- [x] **7A.3 Google flow.** Applied development revision `f2148c5b7d03` and verified workspace and gateway key preservation. Added localhost Authlib code exchange, single-use PKCE binding, state, nonce, OIDC verification, scoped credentialed CORS and initial session rotation. Linux Docker passed 463 tests including 23 OAuth cases. Two initial synthetic exchanges escaped the HTTP mock. Tests now require an injected transport and block network connections. Live sign-in remains unverified. Keep local mode active.
+- [ ] **7A.4 Brand and settings.** Update visible strings and accessible names. Complete typed settings and secret masking. Test disabled defaults, invalid combinations and unchanged internal identifiers, themes and gateway keys.
+- [x] **7A.5 Sessions.** Added session bootstrap, idle and absolute expiry, logout, rotation, CSRF and revocation. Applied development migration `af82d0413ac6` and verified the deactivation trigger. Membership deletion cascades to sessions. Localhost cookies remain host-only, HttpOnly and SameSite=Lax. Production mode stays disabled.
+- [x] **7A.6 Workspace access.** Enforced active membership and role checks across existing console routes, including event aliases and Playground. Switching requires membership and rotates both credentials without extending the absolute deadline. Tested cross-workspace denial and gateway credential separation. Linux Docker passed 478 tests including 15 new session cases with synthetic credentials and no external network. [Offline test commands](CONSOLE_AUTH.md#local-verification). Last-owner race tests accompany membership mutations in 7A.7.
+- [x] **7A.10a Member sign-in, advanced before 7A.7.** Connected Google navigation, protected routes, session bootstrap, identity, viewer restrictions, credentialed requests, CSRF, expiry and logout. Workspace changes reset cached data and drafts. Passed 479 isolated Linux backend tests, 24 local dashboard browser tests, 3 mocked authentication journeys on both Vite dev and the production preview, lint and both builds. [Manual sign-in and endpoint checks](CONSOLE_AUTH.md#manual-google-sign-in) remain available for a live Google test.
+- [x] **Sign-in navigation.** Replaced the header health indicator with account controls. Google sign-in also creates first-time accounts. In local mode, `/sign-in` explains setup instead of redirecting home. Verified the running localhost Google form in Chrome without submitting it, three mocked authentication journeys, lint and production build.
+- [x] **Browser tab.** Keep the logo and use only Unleak as the title.
+- [ ] **7A.7 Membership and keys.** Owner-only single-use invitations, role changes, removal and key lifecycle. Test expiry, verified-recipient matching, revocation and one-time key display. Manual invites work without delivery.
+- [ ] **7A.8 Anonymous demo.** Provision expiring synthetic workspaces with rate limits. Two concurrent visitors cannot see each other, reach member data, create keys, send mail or forward prompts.
+- [ ] **7A.9 Optional Resend.** Add preference and delivery migrations. Test all four message types with mocked transport, opt-in alerts, quotas, deduplication, failure isolation and zero calls when disabled.
+- [ ] **7A.10b Member console.** Add the workspace picker, invitation acceptance and owner-only membership controls after 7A.7. Test cache clearing and keyboard navigation.
+- [ ] **7A.11 Public landing and dashboard refinement.** Build the [public page](DESIGN.md#public-landing-page) with a labeled synthetic gateway hero, guardian reactions, before-and-after examples, scroll reveals and interactive integration snippets before sign-in. Preserve Google and demo entry and deep links. Verify [Overview](DESIGN.md#dashboard-refinement) guides empty workspaces, highlights only confirmed new activity and status changes, and preserves existing interactions. Test unchanged refreshes, demo isolation, keyboard access, reduced motion, performance and both themes from mobile to desktop.
+- [ ] **7A.12 Release review.** Run isolated backend and Playwright suites, lint, build, leakage tests and production configuration checks. Review TLS, backup restoration, migration rollback and remaining risks in SECURITY_AUDIT.md. Keep public exposure gated. Live provider checks require separate approval.
+
+### Remaining reliability work
+
 - [ ] Evaluate live Groq forwarding separately with explicit approval and synthetic inputs. Keep credentials in server environment configuration.
-- [ ] Add console authentication prior to any public deployment (gating `Overview`, `Requests`, `Policies`, `Playground`, and API key endpoints)
 - [ ] Add request size limits, rate/timeout guards, and security header middleware
 - [x] Overview and policy update → Playground block/redact → Requests inspection covered in Phase 6F.2.
 - [ ] Run redaction-leak, fail-closed, and adversarial test suite and document observed accuracy/latency results
 - **Acceptance Criteria**: Groq integration works with mocked HTTPX tests and live optional env key; console routes require authentication when non-local deployment mode is enabled; Playwright E2E suite passes end-to-end; zero prompt/response/secret leakage across all E2E and adversarial tests; evaluation summary recorded before claiming production readiness.
+
+### Phase 7A.13: Email/password and account linking
+
+[Plan](CONSOLE_AUTH.md#emailpassword-and-linked-sign-in-plan--7a13) · [Schema](DATABASE.md#phase-7a13-schema). Portfolio MVP. Password recovery, adding passwords to Google-only accounts, MFA, unlinking and advanced account management are deferred.
+
+- [x] **7A.13a Identity and credential foundation.** Revision `b7c1e4a90d52` with identity backfill, Argon2id policy and offline blocklist. Prototype routes removed. 492 backend tests passed in isolated containers. Development database not yet migrated.
+- [ ] **7A.13b Registration, verification and login.** Persistent per-account and per-client limits, Resend mail port, pending signups, Google email-collision guard. Test enumeration parity, pre-hijacking, replay, concurrency, fail-closed limits and zero network calls.
+- [ ] **7A.13c Linking and password change.** Reauth, session-bound link flow. Test wrong email, used subject, session swap, stale reauth and session revocation.
+- [ ] **7A.13d Screens.** Sign in, create account, verify email, account. State that recovery is unsupported. Mocked Playwright journeys, mobile, both themes, reduced motion.
+- [ ] **7A.13e Review.** Full suites, leakage tests, SECURITY_AUDIT.md, then decide whether to enable.
 
 ## Phase 8: Deployment
 - [ ] Author multi-stage production Dockerfiles for backend and frontend

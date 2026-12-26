@@ -373,7 +373,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         // Large screens keep narrow margins instead of a fixed column.
         if (width === 1920) expect((await page.getByRole('main').boundingBox())!.width).toBeGreaterThan(1600)
         const links = await page.locator('a[href]').evaluateAll(nodes => nodes.map(a => a.getAttribute('href')))
-        for (const link of links) expect(link).toMatch(/^(#main-content|\/(requests(\/[a-f0-9-]{36})?|policies|playground|quickstart)?(\?.*)?)$/)
+        for (const link of links) expect(link).toMatch(/^(#main-content|\/(requests(\/[a-f0-9-]{36})?|policies|playground|quickstart|sign-in)?(\?.*)?)$/)
         await audit(page)
       }
     })
@@ -423,6 +423,16 @@ test('theme follows the system until a choice is saved, then persists', async ({
   await expect(button(page, 'Switch to dark theme')).toBeVisible()
 })
 
+test('local account link explains Google setup without redirecting home', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Dismiss guide').click()
+  await page.getByRole('link', { name: 'Sign in / Sign up' }).click()
+  await expect(page).toHaveURL(/\/sign-in$/)
+  await expect(page.getByText(/This console is in local mode/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Return to local workspace' })).toBeVisible()
+})
+
 test('refresh icons finish a turn and the guardian waves on hover', async ({ page }) => {
   await page.goto('/')
   await button(page, 'Dismiss guide').click()
@@ -432,7 +442,6 @@ test('refresh icons finish a turn and the guardian waves on hover', async ({ pag
   await expect(glove).toHaveCSS('animation-name', 'wave')
 
   for (const [route, name] of [
-    ['/', 'Refresh backend connection status'],
     ['/', 'Refresh gateway overview and recent activity'],
     ['/requests', 'Refresh requests'],
   ]) {

@@ -59,7 +59,7 @@ export function PolicyDialog({ mode, pending, error, submit, close }: Props) {
         <h2 id="policy-title" className="px-5 pt-5 text-2xl font-bold">
           {deleting ? 'Delete policy?' : mode.kind === 'edit' ? 'Edit policy' : 'New policy'}
         </h2>
-        {deleting ? <p className="p-5 [overflow-wrap:anywhere]">Remove <strong>{policyName(initial.name)}</strong> from the local workspace? This cannot be undone.</p> :
+        {deleting ? <p className="p-5 [overflow-wrap:anywhere]">Remove <strong>{policyName(initial.name)}</strong> from this workspace? This cannot be undone.</p> :
           <fieldset disabled={pending} className="min-w-0 space-y-4 p-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
               <label>Name<input className={field} name="name" required maxLength={120} defaultValue={initial.name} /></label>

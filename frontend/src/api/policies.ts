@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { API_BASE_URL } from './health'
+import { consoleFetch } from './session'
 import { read } from './requests'
 
 export const rules = {
@@ -77,7 +77,7 @@ export function changeError(error: Error): string {
 
 async function writePolicy(change: Change) {
   const path = 'id' in change ? '/' + encodeURIComponent(change.id) : ''
-  const response = await fetch(`${API_BASE_URL}/api/v1/policies${path}`, {
+  const response = await consoleFetch(`policies${path}`, {
     method: change.method,
     redirect: 'error',
     ...('body' in change && {

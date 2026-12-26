@@ -6,17 +6,42 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.auth import ConsoleBoundary, docker_console_peer
 from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
+from app.api.google import google_router
 from app.api.playground import router as playground_router
 from app.api.policies import router as policies_router
 from app.api.requests import router as requests_router
+from app.api.sessions import router as sessions_router
 from app.config import Settings, get_settings
 from app.db.session import create_engine_from_settings, create_session_factory
 from app.detection.injection import InjectionScanner
+
+
+class ConsoleCORS(CORSMiddleware):
+    """Credentialed CORS is restricted to console routes in Google mode."""
+
+    def __init__(self, app: ASGIApp, settings: Settings):
+        methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        super().__init__(
+            app, allow_origins=settings.cors_origins, allow_methods=methods,
+            allow_headers=["Authorization", "Content-Type"],
+        )
+        self.google = settings.console_auth == "google"
+        self.console = CORSMiddleware(
+            app, allow_origins=[settings.console_origin], allow_credentials=True,
+            allow_methods=methods,
+            allow_headers=["Content-Type", "X-Sieve-CSRF"],
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if self.google and scope["type"] == "http" and scope["path"].startswith("/api/v1/"):
+            return await self.console(scope, receive, send)
+        return await super().__call__(scope, receive, send)
 
 
 @asynccontextmanager
@@ -55,14 +80,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.injection_scanner = None
     application.add_exception_handler(GatewayError, gateway_error_response)
 
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=resolved_settings.cors_origins,
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
+    google = resolved_settings.console_auth == "google"
+    if google:
+        application.include_router(google_router(resolved_settings))
+        application.include_router(sessions_router)
 
+    application.add_middleware(ConsoleCORS, settings=resolved_settings)
     application.add_middleware(ConsoleBoundary, settings=resolved_settings)
 
     application.include_router(health_router)

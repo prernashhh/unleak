@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { categories, changeError, rules, usePolicies, usePolicyChange, type Change } from '@/api/policies'
 import { ConsoleDenied } from '@/api/requests'
+import { useMember } from '@/api/session'
 import { EmptyState, ErrorState, LoadingState } from '@/components/EmptyState'
 import { PolicyDialog, type Mode } from '@/components/PolicyDialog'
 import { Status } from '@/components/Status'
@@ -10,6 +11,7 @@ import { policyName } from '@/lib/labels'
 import { Button } from '@/components/ui/button'
 
 export function PoliciesPage() {
+  const readOnly = useMember()?.role === 'viewer'
   const query = usePolicies()
   const change = usePolicyChange()
   const [mode, setMode] = useState<Mode | null>(null)
@@ -31,9 +33,9 @@ export function PoliciesPage() {
           <h1 className="text-4xl font-bold">Policies</h1>
           <p className="mt-2 text-sm text-muted">Lower numbers run first. Block takes precedence over redact, then allow.</p>
         </div>
-        <Button variant="primary" disabled={!query.isSuccess || change.isPending} onClick={() => open({ kind: 'create' })}>
+        {readOnly ? <p className="text-sm text-muted">View only</p> : <Button variant="primary" disabled={!query.isSuccess || change.isPending} onClick={() => open({ kind: 'create' })}>
           <Plus size={18} aria-hidden />New policy
-        </Button>
+        </Button>}
       </header>
       {!mode && error && <p role="alert" className="surface border-l-4 border-l-safety-orange p-4">{error}</p>}
       {query.isPending ? <LoadingState label="Loading policies" />
@@ -66,13 +68,13 @@ export function PoliciesPage() {
               </dl>
               <div className="flex flex-wrap items-center justify-between gap-3 xl:flex-col xl:items-end">
                 <span className="text-sm text-muted">{config.inspect_response ? 'Requests and responses' : 'Requests only'}</span>
-                <fieldset disabled={change.isPending} className="flex flex-wrap gap-1">
+                {!readOnly && <fieldset disabled={change.isPending} className="flex flex-wrap gap-1">
                   <Button size="sm" onClick={() => open({ kind: 'edit', policy })}>Edit</Button>
                   <Button size="sm" variant="ghost" onClick={() => submit({ method: 'PATCH', id, body: { is_enabled: !config.is_enabled } })}>
                     {config.is_enabled ? 'Disable' : 'Enable'}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => open({ kind: 'delete', policy })}>Delete</Button>
-                </fieldset>
+                </fieldset>}
               </div>
             </article>
           )

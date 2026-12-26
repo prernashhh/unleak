@@ -1,0 +1,214 @@
+# Unleak console access | Phase 7A
+
+**Localhost sign-in.** The Unleak frontend supports Google sign-in, member sessions, role-aware policy controls and logout. Local mode remains the default. Membership management, demo access and production deployment remain pending. See [schema](DATABASE.md#phase-7a-planned-migrations) and [milestones](ROADMAP.md#phase-7a-unleak-and-console-access).
+
+## Email/password and linked sign-in plan | 7A.13
+
+**Status: foundation built (7A.13a). No password route is mounted.** Scope is a personal portfolio MVP: one account, Google and email/password sign-in, explicit linking. Milestones: [ROADMAP.md](ROADMAP.md#phase-7a13-emailpassword-and-account-linking). Schema: [DATABASE.md](DATABASE.md#phase-7a13-schema).
+
+**Password recovery is not supported.** A user who forgets a password and has no linked Google account cannot get back in. Registration and sign-in screens must say so before the password is chosen.
+
+**Deferred:** forgot and reset password, Google-only users adding a password, MFA, unlinking Google and other advanced account management.
+
+The earlier scrypt prototype is removed: its routes are unmounted and its global in-memory limiter is gone. Its `console_passwords` table and rows are kept, unread. Those users sign in with Google. The frontend password form still calls the removed route and fails until 7A.13d.
+
+### Rules
+
+- **Identity.** Google identity is canonical issuer plus subject, stored in `user_identities`. Email never merges or links accounts.
+- **Verified by construction.** A signup stays in `pending_registrations` until verified. No user, workspace or session exists before that.
+- **No pre-hijacking.** Verification needs the emailed token and the password chosen at signup. Several pending signups per address may coexist; the first verified one wins.
+- **No duplicates.** Verification and Google first sign-in take a transaction advisory lock on the normalized email. An unknown Google subject whose email belongs to a password account is refused with "Sign in with your password, then connect Google". A pending signup never blocks Google.
+- **Passwords.** 15 to 256 characters after NFC normalization. Rejected if on the small offline list (`backend/app/data/breached_passwords.txt`, hand-curated, not a breach corpus) or a short repeated unit. Argon2id, memory 65536 KiB, time 3, parallelism 4, 16-byte random salt, at most 2 concurrent hashes, 429 when busy. Parameters are code constants. Hash a dummy value for unknown accounts.
+- **Tokens.** 32 random bytes, stored as purpose-labelled HMAC digests, valid 24 hours, consumed once. The link carries the token in the URL fragment.
+- **Sessions.** Existing opaque sessions, CSRF, roles and workspace isolation are unchanged. Login rotates the session. Password change revokes other sessions and rotates the current one.
+- **Generic errors.** Register always answers 202 with comparable timing. Login failure is always 401. No database transaction stays open while hashing.
+
+### Account linking
+
+A signed-in password user re-enters the password (valid 10 minutes), then starts a Google flow bound to that user and session (`oauth_attempts.intent='link'`). The callback requires the same live session, a verified Google email equal to the account email, and an unused subject. It adds the identity, rotates the session and sends a notification. Any conflict changes nothing.
+
+### API contracts (planned)
+
+Under `/api/v1`, mounted only in Google console mode with `SIEVE_PASSWORD_AUTH_ENABLED=true`. POSTs need the exact console Origin and reject unknown fields. Member calls also need the session cookie and `X-Sieve-CSRF`.
+
+| Method and path | Body | Success | Failures |
+| --- | --- | --- | --- |
+| `POST /auth/register` | `{email, password}` | 202 `{"status":"check_email"}` | 422, 429, 503 |
+| `POST /auth/verify-email` | `{token, password}` | 204 | 400, 429 |
+| `POST /auth/login` | `{email, password}` | 204 and cookie | 401, 429, 503 |
+| `POST /account/reauth` | member `{password}` | 204 | 401, 429 |
+| `POST /account/password` | member `{current_password, new_password}` | 204 and rotated cookie | 401, 422, 429 |
+| `POST /account/google/link` | member, recent reauth | 200 `{"authorization_url"}` | 403, 409, 429 |
+| `GET /session` | member | adds `has_password`, `google_linked` | unchanged |
+
+### Rate limits
+
+Persistent in PostgreSQL, counted both per account and per client. Keys are purpose-labelled HMAC digests; raw addresses and IPs are never stored or logged. Unavailable counters fail closed with 503.
+
+| Action | Per account or address | Per client |
+| --- | --- | --- |
+| Login, reauth, password change | 10 per 15 min | 30 per 15 min |
+| Register | 3 per hour | 10 per hour |
+| Verify | 10 per token | 30 per 15 min |
+
+### Email and environment
+
+Resend behind a small mail port; tests use a recording fake with the network blocked. Messages: verify, "someone tried to register your address", Google linked, password changed. Commit first, then send. Never log or store the link or token. A failed send is retried by registering again. With email disabled, registration returns 503 and login keeps working.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `SIEVE_PASSWORD_AUTH_ENABLED` | `false` | Added in 7A.13b. |
+| `SIEVE_EMAIL_ENABLED` | `false` | In `.env.example`; needs a typed setting. |
+| `RESEND_API_KEY` | blank | Secret alias, excluded from serialization. |
+| `SIEVE_EMAIL_FROM` | blank | Verified sender, required when enabled. |
+
+Tokens and limit keys reuse `SIEVE_CONSOLE_SESSION_PEPPER` with new labels. Email links use `SIEVE_CONSOLE_ORIGIN`.
+
+## Private setup and configuration audit
+
+The private file is **`D:\sieve\.env`**, next to `docker-compose.yml`. Git ignores this file. Preserve existing shell, database and CLI settings. To start a new file in PowerShell from the repository root, use `if (!(Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }`. Reconcile it with existing settings before restarting. Never copy over a populated file or share its contents.
+
+| Variables | Source and behavior |
+| --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Existing Google Web client ID and secret, server configuration only. Explicit Settings aliases. Both are excluded from serialization. |
+| `GROQ_API_KEY` | Existing Groq key. Already recognized. Keep `SIEVE_DEFAULT_PROVIDER=mock`, `SIEVE_DEFAULT_MODEL=mock-echo-v1` and `SIEVE_EXTERNAL_FORWARDING_ENABLED=false`. |
+| `RESEND_API_KEY`, `SIEVE_EMAIL_FROM` | Existing Resend key and a verified sender address. Planned explicit key alias. Keep `SIEVE_EMAIL_ENABLED=false`. Both values can stay blank while off. |
+| `SIEVE_GATEWAY_KEY_PEPPER` | Existing server and CLI secret. Reuse the original wherever configured. A new value invalidates existing gateway keys. |
+| `SIEVE_CONSOLE_SESSION_PEPPER` | New independent server secret for keyed session and transient token digests. Generate once. Rotation invalidates sessions and pending flows. |
+| `SIEVE_CONSOLE_AUTH=local`, `SIEVE_DEMO_ENABLED=false` | Keep local mode and the local peer boundary (`SIEVE_CONSOLE_LOCAL_ONLY=true`). Demo access remains deferred. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SIEVE_DB_PORT`, `SIEVE_DATABASE_URL`, `SIEVE_TEST_DATABASE_URL` | Keep existing values. Native Settings also accepts `DATABASE_URL`. Compose overrides both container URLs with internal hosts and sets `SIEVE_CONSOLE_DOCKER_BRIDGE=true` for development only. No database credential rotation. |
+
+Generate **one fresh value per missing pepper** in a private terminal without tracing. Paste each result into its own assignment. Skip the second command if any gateway pepper is already in use.
+
+```powershell
+# SIEVE_CONSOLE_SESSION_PEPPER
+python -c "import secrets; print(secrets.token_hex(32))"
+# SIEVE_GATEWAY_KEY_PEPPER (new installations only)
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+The backend recognizes Google settings, both peppers and the Groq key. Resend remains deferred.
+
+The callback verifies the ID token before calling `provision_google_identity`. The helper normalizes the two Google issuer forms, preserves the exact subject and rejects inactive or membershipless returning users. Provisioning, previous session revocation and new session creation commit together before cookie release.
+
+Console tokens use 32 random bytes and purpose-separated HMAC-SHA256 digests for sessions, state, nonce and browser binding. Digest operations require a dedicated pepper of at least 32 bytes distinct from the gateway pepper. Leaving it blank keeps local development working and prevents token use.
+
+Vite reads root `VITE_*` values into public code. Never prefix a credential with `VITE_`. The root file is passed to Compose backend containers. Prefer leaving unused secrets blank until implementation. Keep debug and SQL echo off. Production injects secrets at runtime.
+
+## Registered development URLs
+
+| Setting | Exact value |
+| --- | --- |
+| Google authorized JavaScript origin and `SIEVE_CONSOLE_ORIGIN` | `http://localhost:5173` |
+| `SIEVE_CORS_ORIGINS` | `["http://localhost:5173"]` |
+| `VITE_API_BASE_URL` | `http://localhost:8000` |
+| Google authorized redirect URI and `SIEVE_GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/v1/auth/google/callback` |
+
+These supplied registrations match the backend defaults exactly. This is an offline comparison, not a Google console or live sign-in test. Keep both browser URLs on `localhost`. Different ports require credentialed CORS. Do not substitute `127.0.0.1`, use a Docker hostname or append a slash to the callback. Docker can stay published on loopback. Register separate HTTPS URLs and a separate client for production.
+
+## Local verification
+
+### Manual Google sign-in
+
+Open [Sign in](http://localhost:5173/sign-in). Google handles both registration and returning users. If the page explains local mode, follow the setup below. An existing valid session goes straight to Overview. Use **Sign out** in the header to change accounts.
+
+For an intentional live sign-in on this configured installation, stop the old Vite process. In `D:\sieve\.env` change the existing `SIEVE_CONSOLE_AUTH=local` line to `SIEVE_CONSOLE_AUTH=google`. Keep the registered URLs above, `SIEVE_CONSOLE_LOCAL_ONLY=true`, `SIEVE_DEBUG=false`, `SIEVE_DB_ECHO=false`, `SIEVE_DEFAULT_PROVIDER=mock`, `SIEVE_EXTERNAL_FORWARDING_ENABLED=false` and `SIEVE_EMAIL_ENABLED=false`. Keep the private Google settings, peppers and database credentials unchanged. The Vite config reads the mode from this same file and publishes only a boolean for authentication. Never add a Google secret to frontend settings.
+
+From PowerShell with Docker Desktop running and the current images installed, run:
+
+```powershell
+Set-Location D:\sieve
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps backend python -m alembic upgrade head
+docker compose up -d --no-deps --force-recreate --wait backend
+Set-Location frontend
+npm.cmd run dev
+```
+
+Open [Sign in](http://localhost:5173/sign-in) in a private window. Use localhost throughout. Choose **Sign in with Google** and use a Google account permitted by the OAuth consent screen. A successful sign-in returns to `/overview`. Check the verified email, workspace and role. First sign-in creates a private workspace with mock routing. The seeded local history stays separate. Refresh, run a synthetic Playground example, then sign out. Reload `/requests` and confirm it requires sign-in again. Cancel another Google attempt to check the retry message. Never share callback URLs, response bodies, cookies or request headers.
+
+If the local console opens without sign-in, restart Vite and recreate the backend after confirming the mode. If session loading fails, check the API URL and backend health. For a redirect mismatch, compare the exact Google Web client redirect URI above. To return to local mode, sign out, restore `SIEVE_CONSOLE_AUTH=local`, recreate the backend and restart Vite. Rebuild any static frontend when switching modes.
+
+### Authentication endpoints
+
+All paths below use `http://localhost:8000` in Google mode. Verify status and behavior without copying credentials.
+
+| Endpoint | Purpose | Check |
+| --- | --- | --- |
+| `POST /api/v1/auth/google/start` | Start PKCE, state and nonce binding | Submit the form on the frontend. Expect a 303 to Google. Direct navigation by GET does not start login. |
+| `GET /api/v1/auth/google/callback` | Consume one attempt, verify identity and issue a session | Let Google redirect the browser. Expect a 303 to Overview or a fixed sign-in error on cancellation. The backend suite tests replay and invalid signatures. |
+| `GET /api/v1/session` | Read member identity, role, selected workspace, expiry and session CSRF token | Refresh the dashboard. Expect 200 when signed in and 401 after logout. |
+| `POST /api/v1/session/workspace` | Verify membership and rotate credentials | Run the offline `test_switch_rotates_and_keeps_deadline` test in `backend/tests/test_sessions.py`. It checks 404 for a foreign workspace, 403 without CSRF and 204 on a valid switch. No picker is exposed yet. |
+| `DELETE /api/v1/session` | Revoke the session and expire the cookie | Select **Sign out**. Expect 204 and a return to sign-in. |
+
+The browser uses credentialed console requests, a memory-only CSRF token and separate query caches per member, workspace and role. Session expiry unmounts private views. Console credentials never authorize the separate gateway API.
+
+### Mocked browser checks
+
+From `D:\sieve\frontend` with Chrome installed, run `$env:PW_CHANNEL='chrome'` followed by `npm.cmd run test:e2e -- --config playwright.auth.config.ts`. This serves a separate Google-mode build and intercepts API and navigation requests with synthetic fixtures. It does not use Google credentials. The backend tests separately exercise the signed token and database paths.
+
+To repeat the same Chrome tests with Vite development mode, set `$env:SIEVE_E2E_DEV='1'` before the command. Remove the override afterwards with `Remove-Item Env:SIEVE_E2E_DEV`. The test server uses a separate port and cache.
+
+### Backend regression checks
+
+Google mode currently rejects production configuration. It uses host-only HttpOnly SameSite=Lax cookies over HTTP exclusively on localhost. The callback redirects to `http://localhost:5173/overview`. Console data routes require a valid member session in Google mode. Local mode keeps the existing local peer and seeded workspace checks. Gateway key verification stays independent.
+
+Run the suite from the repository root in PowerShell using the existing backend and PostgreSQL images. The backend shares the temporary database's loopback interface. Neither container has an external network or receives the private environment file. OAuth uses synthetic keys and a mock transport.
+
+```powershell
+$ErrorActionPreference='Stop'
+$db = docker run --pull never --rm -d --network none -e POSTGRES_USER=sieve_test -e POSTGRES_PASSWORD=synthetic -e POSTGRES_DB=sieve_test postgres:16-alpine
+if ($LASTEXITCODE -ne 0) { exit 1 }
+try {
+  for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    docker exec $db pg_isready -q -h 127.0.0.1 -U sieve_test
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 1
+  }
+  if ($LASTEXITCODE -ne 0) { throw 'Test database unavailable' }
+  $url='postgresql+psycopg://sieve_test:synthetic@127.0.0.1:5432/sieve_test'
+  docker run --pull never --rm --network "container:$db" -v "${PWD}/backend:/workspace:ro" -e SIEVE_ENV=test -e SIEVE_DATABASE_URL=$url -e SIEVE_TEST_DATABASE_URL=$url -e SIEVE_EMAIL_ENABLED=false -e SIEVE_EXTERNAL_FORWARDING_ENABLED=false sieve-backend python -m pytest -p no:cacheprovider -q --tb=short
+  $result=$LASTEXITCODE
+} finally {docker stop $db | Out-Null}
+if ($result -ne 0) { throw 'Backend tests failed' }
+```
+
+## Sign-in and session lifecycle
+
+Authlib handles authorization and PKCE exchange. Its JOSE dependency verifies RS256 signatures against Google's fixed key endpoint. The local start budget is 30 attempts per process per 15 minutes. Shared rate limits, cleanup, production cookies and client-side cache clearing remain pending.
+
+1. A user chooses **Sign in with Google**. FastAPI accepts a top-level form POST to `/api/v1/auth/google/start` with an exact frontend Origin check. Reject unsolicited starts and rate limit them. Use a maintained OIDC client and fixed Google endpoints. Request only `openid email`. No offline access.
+2. Create independent random state, nonce and PKCE verifier per attempt. Send the S256 challenge. Bind the state to a short-lived host-only HttpOnly SameSite=Lax cookie holding the verifier. Store only keyed digests of state, verifier and nonce in PostgreSQL. Expire after five minutes. A new attempt replaces the prior browser binding. Never send the verifier to React.
+3. Google redirects via top-level GET to the registered callback. `ConsoleBoundary` allows a cross-site request without Origin only for this exact GET in Google mode on the console API. Retain trusted Host, transport, peer and proxy checks. Reject duplicate parameters, null or unexpected origins, missing binding, expired state and replay. Atomically consume the matching attempt before code exchange. Clear the flow cookie on success or failure.
+4. Exchange the code server-side with the client secret, same redirect URI and verifier. Verify signature against trusted Google keys, accepted issuer, audience, authorized party when required, expiry, issued time, nonce, subject and verified email. Reject failures before provisioning. Discard Google tokens. Suppress callback query strings in access logs, traces and error pages. Return a no-store, no-referrer redirect to a fixed console path without codes or arbitrary return URLs.
+5. Identify by canonical Google issuer and stable subject. Never link accounts by email alone. In one transaction create a new user, private workspace, owner membership, baseline policies and mock provider configuration. No automatic gateway key. Concurrent first logins converge on one identity and workspace. Returning users retain their memberships. Never grant the seeded local workspace to the first public login.
+6. Issue a new opaque 32-byte random session token after commit, storing only its keyed digest. Revoke prior login or demo sessions for that browser. Production cookies use `__Host-sieve_session`, Secure, HttpOnly, SameSite=Lax, Path=/ and no Domain. Use a distinct host-only cookie without the prefix for HTTP localhost development only. Require HTTPS and Secure cookies everywhere else. Use the same transport rules for the transient flow cookie.
+7. `GET /api/v1/session` returns the current principal and a session-bound CSRF token derived with a separate purpose label. Use distinct labels for all keyed digests. Keep CSRF in memory. Send `credentials: 'include'` only to the configured API, explicitly allow the console origin, credentials and `X-Sieve-CSRF` on console routes. No wildcard. Require exact Origin and constant-time CSRF verification on every authenticated mutation, including logout and workspace switching. Pre-session login and demo starts require strict Origin checks and rate limits.
+8. Enforce 30 minutes idle and 12 hours absolute expiry. Rotate on login or workspace switch. Revoke on logout, deactivation and membership loss. Clear cookies, query caches, drafts and previews on principal change or expiry. Never cache auth responses. Use 401 for missing sessions, 403 for denied actions, 404 for foreign resources and sanitized 503 for unavailable stores. No fallback to local mode.
+
+## Authorization and invitations
+
+In Google mode, call `GET /api/v1/session` with credentials to read `user_id`, `email`, `workspace_id`, `workspace_name`, `role`, `idle_expires_at`, `absolute_expires_at` and `csrf_token`. Keep the token in memory. All authenticated mutations require the registered frontend Origin and exactly one `X-Sieve-CSRF` header, including Playground inspection.
+
+- `POST /api/v1/session/workspace` accepts only `{"workspace_id":"<UUID>"}`. A valid switch returns 204, revokes the previous session and sets a fresh cookie without extending the absolute deadline. Fetch the new session before the next mutation. A foreign workspace returns 404.
+- `DELETE /api/v1/session` returns 204 and clears the cookie after committing revocation. Expired or revoked credentials return 401.
+- The same session and role checks cover Overview, Requests, both events aliases, Playground and all policy routes. Anonymous demo sessions are deferred.
+
+Resolve active membership on every console request. Use the server-selected workspace for every query and write. A workspace switch must validate membership before rotation. Never trust a client-supplied role. Scope query caches to the principal and workspace.
+
+| Capability | Viewer | Editor | Owner | Anonymous demo |
+| --- | --- | --- | --- | --- |
+| Read console data | Yes | Yes | Yes | Own sandbox only |
+| Local inspection | Yes | Yes | Yes | Fixed synthetic presets only |
+| Change policies | No | Yes | Yes | No |
+| Manage gateway keys, membership, invitations and workspace alerts | No | No | Yes | No |
+
+Only a workspace owner may issue a 72-hour invitation or change roles. Protect the last owner under concurrent writes. Accept via a CSRF-protected POST after Google sign-in, matching the verified address. Consume once and add membership atomically. Do not silently elevate existing roles. New invitees retain their private workspace. Use an opaque single-use token in a URL fragment, strip it immediately and never send it to Google. If sign-in intervenes, reopen the link after login. Offer manual sharing when email is off.
+
+`POST /v1/chat/completions` still requires a workspace Bearer key. Cookies confer no gateway access. Console routes reject gateway credentials. Show a newly created gateway key once to its owner, never in mail or logs.
+
+## Anonymous demo
+
+Enable **Explore demo** explicitly. Issue a short, non-upgradable demo session and an isolated disposable workspace per visitor. Seed synthetic fixtures, restrict inspection to server-selected examples, disable free text, policy changes, key management, invitations, delivery and forwarding. Never access the local seed or a member workspace. Require demo CSRF on inspection. Expire after 30 minutes, delete expired fixtures and cap active sandboxes. Sign-in starts a separate member session without transferring demo data.
+
+Initial limits for testing are 30 login starts per client per 15 minutes, five demo starts per client per hour, 60 inspections per demo per hour and ten invite attempts per token per hour. Use expiring PostgreSQL counters keyed by purpose-specific digests. Return 429 on exhaustion. Record only outcome codes, time and necessary internal IDs. Never log raw addresses, IPs, cookies, payloads, OAuth parameters or invitation links.

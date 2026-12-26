@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'vite build --outDir dist-e2e && vite preview --outDir dist-e2e --host 127.0.0.1 --port 15173 --strictPort',
-    env: { VITE_API_BASE_URL: 'http://127.0.0.1:18001' },
+    env: { VITE_API_BASE_URL: 'http://127.0.0.1:18001', SIEVE_CONSOLE_AUTH: 'local' },
     url: 'http://127.0.0.1:15173',
     reuseExistingServer: false,
   },

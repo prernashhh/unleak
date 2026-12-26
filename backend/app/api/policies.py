@@ -1,4 +1,4 @@
-"""Local-only workspace-scoped policy CRUD endpoints."""
+"""Workspace-scoped policy CRUD endpoints."""
 
 from uuid import UUID
 
@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_local_console_workspace
+from app.api.sessions import policy_workspace
 from app.api.errors import ConsoleValidationRoute, GatewayError
 from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail, ErrorResponse
@@ -55,7 +55,7 @@ def _conflict() -> GatewayError:
 )
 async def create_policy_endpoint(
     body: PolicyConfig,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> StoredPolicy:
     try:
@@ -71,7 +71,7 @@ async def create_policy_endpoint(
 )
 async def list_policies_endpoint(
     enabled_only: bool = Query(default=False),
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> list[StoredPolicy]:
     return await run_in_threadpool(list_policies, session, workspace_id, enabled_only=enabled_only)
@@ -84,7 +84,7 @@ async def list_policies_endpoint(
 )
 async def get_policy_endpoint(
     policy_id: UUID,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> StoredPolicy:
     policy = await run_in_threadpool(get_policy, session, workspace_id, policy_id)
@@ -101,7 +101,7 @@ async def get_policy_endpoint(
 async def replace_policy_endpoint(
     policy_id: UUID,
     body: PolicyConfig,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> StoredPolicy:
     try:
@@ -120,7 +120,7 @@ async def replace_policy_endpoint(
 async def patch_policy_endpoint(
     policy_id: UUID,
     body: PolicyUpdate,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> StoredPolicy:
     try:
@@ -138,7 +138,7 @@ async def patch_policy_endpoint(
 )
 async def delete_policy_endpoint(
     policy_id: UUID,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(policy_workspace),
     session: Session = Depends(get_db_session),
 ) -> Response:
     try:

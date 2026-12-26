@@ -3,7 +3,7 @@ import { useId } from 'react'
 export function GuardianMascot() {
   const grid = useId()
   return (
-    <svg viewBox="0 0 500 340" role="img" aria-label="Sieve’s smiling guardian waving from a radar dial"
+    <svg viewBox="0 0 500 340" role="img" aria-label="Unleak’s smiling guardian waving from a radar dial"
       className="guardian w-full" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <defs>
         <pattern id={grid} width="28" height="28" patternUnits="userSpaceOnUse">

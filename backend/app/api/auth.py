@@ -10,8 +10,8 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import GatewayError, gateway_error_response
 from app.config import Settings
@@ -28,6 +28,7 @@ class ConsoleBoundary:
 
     def __init__(self, app: ASGIApp, settings: Settings):
         self.app = app
+        self.google = settings.console_auth == "google"
         names = ("localhost", "127.0.0.1", "[::1]")
         self.hosts = {f"{name}:{settings.port}" for name in names}
         if settings.port in (80, 443):
@@ -44,11 +45,37 @@ class ConsoleBoundary:
         if len(hosts) != 1 or hosts[0].lower() not in self.hosts:
             return False
         origins = headers.getlist("origin")
+        if self.google:
+            if hosts != ["localhost:8000"] or scope["scheme"] != "http":
+                return False
+            if origins:
+                return origins == ["http://localhost:5173"]
+            if scope["path"] == "/api/v1/auth/google/callback" and scope["method"] == "GET":
+                return True
         if not origins:
             return "cross-site" not in headers.getlist("sec-fetch-site")
         return len(origins) == 1 and origins[0] in self.origins
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith("/api/v1/auth/"):
+            # Uvicorn formats the request target from this scope on response start.
+            query = scope["query_string"]
+            scope["query_string"] = b""
+            if self.google and scope["path"] == "/api/v1/auth/google/callback":
+                scope.setdefault("state", {})["oauth_query"] = query
+        if scope["type"] == "http" and scope["path"].startswith("/api/v1/") and (
+            self.google or scope["path"].startswith("/api/v1/auth/")
+        ):
+            original_send = send
+
+            async def private_send(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    headers = MutableHeaders(scope=message)
+                    headers["cache-control"] = "no-store"
+                    headers["referrer-policy"] = "no-referrer"
+                await original_send(message)
+
+            send = private_send
         if scope["type"] == "http" and scope["path"].startswith("/api/v1/") and not self.trusted(scope):
             error = GatewayError(403, ErrorDetail(
                 type="authentication_error", code="untrusted_console_request",
@@ -114,11 +141,7 @@ def _is_loopback_client(host: str | None, env: str) -> bool:
         return False
 
 
-def require_local_console_workspace(
-    request: Request,
-    session: Session = Depends(get_db_session),
-) -> UUID:
-    """Allow local-only console management for the single seeded workspace without gateway keys."""
+def require_local_peer(request: Request) -> None:
     if request.headers.getlist("authorization"):
         raise GatewayError(403, ErrorDetail(
             type="authentication_error",
@@ -155,6 +178,19 @@ def require_local_console_workspace(
             message="Console management endpoints are restricted to local connections.",
         ))
 
+
+def require_local_console_workspace(
+    request: Request,
+    session: Session = Depends(get_db_session),
+) -> UUID:
+    """Never fall back to the seed when Google mode is selected."""
+    require_local_peer(request)
+    settings = request.app.state.settings
+    if settings.console_auth != "local":
+        raise GatewayError(403, ErrorDetail(
+            type="authentication_error", code="console_auth_required",
+            message="Member console access unavailable.",
+        ))
     workspace_id = session.scalar(
         select(Workspace.id).where(Workspace.slug == settings.default_workspace_slug)
     )

@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './health'
+import { consoleFetch } from './session'
 import { categoryLabels, count, idPattern, parseTrace, type Trace } from './requests'
 
 export const checkpoints = [
@@ -20,7 +20,7 @@ interface ResponseBody extends Trace {
 export class InspectionError extends Error {}
 
 export async function inspect(prompt: string, signal: AbortSignal) {
-  const response = await fetch(API_BASE_URL + '/api/v1/playground/inspect', {
+  const response = await consoleFetch('playground/inspect', {
     method: 'POST', signal, cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt }),

@@ -176,6 +176,13 @@
   55% { transform: scale(1.08); }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .login-packet { animation: login-transit 11s linear infinite; }
+}
+@keyframes login-transit {
+  from { stroke-dashoffset: 16; }
+  to { stroke-dashoffset: -1040; }
+}
 @keyframes reveal { from { opacity: 0; } }
 @keyframes nod { 45% { transform: translateY(4px) rotate(4deg); } }
 @keyframes alert-tilt { 45% { transform: translateY(-3px) rotate(-6deg); } }

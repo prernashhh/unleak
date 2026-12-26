@@ -1,0 +1,162 @@
+import { expect, test } from '@playwright/test'
+
+const api = 'http://localhost:8000'
+const origin = 'http://localhost:15174'
+
+test.beforeEach(async ({ page, context }) => {
+  await page.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await context.route('**/*', route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue()
+    return route.abort()
+  })
+})
+
+test('protected page, Google form, callback, CSRF, workspace change and logout', async ({ page, context }) => {
+  const csrf = 'a'.repeat(64)
+  let workspace = 'Alpha'
+  let signedIn = false
+  let changed = false
+  let started = false
+  const errors: string[] = []
+  page.on('pageerror', () => errors.push('page error'))
+  await page.route(api + '/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const headers = await request.allHeaders()
+    const method = request.method()
+    if (path === '/api/v1/auth/google/start') {
+      started = method === 'POST' && headers.origin === origin && request.isNavigationRequest()
+      return route.fulfill({ contentType: 'text/html', body:
+        '<a href="/api/v1/auth/google/callback?code=fixture&state=synthetic">Approve mock sign-in</a>' })
+    }
+    if (path === '/api/v1/auth/google/callback') {
+      signedIn = true
+      await context.addCookies([{ name: 'sieve_local_session', value: 'synthetic', url: api, httpOnly: true, sameSite: 'Lax' }])
+      return route.fulfill({ contentType: 'text/html', body: '<script>location.replace("' + origin + '/overview")</script>' })
+    }
+    if (path === '/health') return route.fulfill({ json: { status: 'ok', service: 'fixture' } })
+    if (!signedIn) {
+      if (path !== '/api/v1/session') errors.push('data loaded before sign-in')
+      return route.fulfill({ status: 401, json: {} })
+    }
+    if (!headers.cookie?.includes('sieve_local_session=synthetic')) errors.push('missing cookie')
+    if (method !== 'GET' && headers['x-sieve-csrf'] !== (workspace === 'Alpha' ? csrf : 'b'.repeat(64))) {
+      errors.push('invalid CSRF')
+    }
+    if (path === '/api/v1/session') {
+      if (method === 'DELETE') {
+        signedIn = false
+        return route.fulfill({ status: 204 })
+      }
+      return route.fulfill({ json: {
+        user_id: 'fixture', workspace_id: workspace, workspace_name: workspace,
+        email: 'member@example.test', role: workspace === 'Alpha' ? 'owner' : 'viewer',
+        csrf_token: workspace === 'Alpha' ? csrf : 'b'.repeat(64),
+        idle_expires_at: new Date(Date.now() + 1800000), absolute_expires_at: new Date(Date.now() + 43200000),
+      } })
+    }
+    if (path.endsWith('/overview')) return route.fulfill({ json: {
+      total_requests: 0, redacted_requests: 0, blocked_requests: 0, average_latency_ms: null,
+    } })
+    if (path.endsWith('/requests')) return route.fulfill({ json: { workspace_name: workspace, items: [], total: 0 } })
+    if (path.endsWith('/policies/fixture') && method === 'PATCH') {
+      changed = true
+      return route.fulfill({ json: {} })
+    }
+    if (path.endsWith('/policies')) return route.fulfill({ json: [{ id: 'fixture', config: {
+      name: workspace + ' rules', is_enabled: !changed, priority: 10, inspect_response: true,
+      credential: { enabled: true, action: 'block' }, pii: { enabled: true, action: 'redact' },
+      injection: { enabled: true, action: 'block', threshold: 0.5 },
+    } }] })
+    errors.push('unexpected API route')
+    return route.abort()
+  })
+  await page.goto('/policies')
+  await page.getByRole('button', { name: 'Sign in with Google' }).click()
+  await page.getByText('Approve mock sign-in').click()
+  const account = page.getByRole('button', { name: 'Account', exact: true })
+  await expect(account).toHaveText('M')
+  await expect(page.getByText('member@example.test')).toHaveCount(0)
+  await account.click()
+  await expect(page.getByText('member@example.test')).toBeVisible()
+  await expect(page.getByText('Set or reset password')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(account).toBeFocused()
+  expect(started).toBe(true)
+  await page.getByRole('link', { name: 'Policies' }).click()
+  await page.getByRole('button', { name: 'Disable' }).click()
+  await expect(page.getByRole('button', { name: 'Enable' })).toBeVisible()
+  workspace = 'Beta'
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+  await expect(page.getByText('Beta rules')).toBeVisible()
+  await expect(page.getByText('Alpha rules')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+  await account.click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  expect(signedIn).toBe(false)
+  expect(errors).toEqual([])
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(csrf)
+})
+
+test('failed bootstrap, retry, cancellation and mobile theme', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 })
+  let failed = true
+  await page.route(api + '/api/v1/session', route => route.fulfill({ status: failed ? 503 : 401, json: {} }))
+  await page.goto('/sign-in?error=oauth')
+  await expect(page.getByRole('alert')).toContainText('Could not check')
+  failed = false
+  await page.getByText('Try again', { exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('cancelled')
+  await page.getByRole('button', { name: /Switch to .* theme/ }).click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('expired session clears private view', async ({ page }) => {
+  await page.route(api + '/api/v1/session', route => route.fulfill({ json: {
+    user_id: 'fixture', workspace_id: 'alpha', workspace_name: 'Alpha', role: 'viewer',
+    email: 'user@example.test', csrf_token: 'c'.repeat(64),
+    idle_expires_at: new Date(Date.now() + 1800000), absolute_expires_at: new Date(Date.now() + 43200000),
+  } }))
+  await page.route(api + '/api/v1/policies', route => route.fulfill({ status: 401, json: {} }))
+  await page.goto('/policies')
+  await expect(page.getByRole('alert')).toContainText('session expired')
+  await expect(page.getByText('user@example.test')).toHaveCount(0)
+})
+
+test('password sign-in, reduced motion and enrollment', async ({ page }) => {
+  let signedIn = false
+  const csrf = 'a'.repeat(64)
+  const password = 'a synthetic passphrase for testing'
+  await page.route(api + '/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/auth/password')) {
+      if (request.method() === 'PUT') {
+        expect(request.headers()['x-sieve-csrf']).toBe(csrf)
+        return route.fulfill({ status: 204 })
+      }
+      signedIn = request.method() === 'POST' && request.postDataJSON().password === password
+      return route.fulfill({ status: signedIn ? 204 : 401 })
+    }
+    if (path.endsWith('/session')) return route.fulfill({ status: signedIn ? 200 : 401, json: {
+      user_id: 'test', workspace_id: 'one', workspace_name: 'One', email: 'test@example.test',
+      role: 'owner', csrf_token: csrf, idle_expires_at: new Date(Date.now() + 1800000),
+      absolute_expires_at: new Date(Date.now() + 43200000),
+    } })
+    return route.fulfill({ json: { status: 'ok', total: 0, items: [], total_requests: 0,
+      redacted_requests: 0, blocked_requests: 0, average_latency_ms: null } })
+  })
+  await page.goto('/sign-in')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('.login-packet').first()).toHaveCSS('animation-name', 'none')
+  await page.getByLabel('Email').fill('test@example.test')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByText('Set or reset password').click()
+  await page.getByLabel('New Unleak password').fill(password)
+  await page.getByRole('button', { name: 'Save password' }).click()
+  await expect(page.getByText(/Password saved/)).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(password)
+})

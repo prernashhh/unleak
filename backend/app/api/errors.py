@@ -19,7 +19,8 @@ async def gateway_error_response(request: Request, exc: GatewayError) -> JSONRes
     return JSONResponse(
         exc.body.model_dump(),
         status_code=exc.status,
-        headers={"WWW-Authenticate": "Bearer"} if exc.status == 401 else None,
+        headers={"WWW-Authenticate": "Bearer"}
+        if exc.status == 401 and exc.body.error.code == "invalid_api_key" else None,
     )
 
 

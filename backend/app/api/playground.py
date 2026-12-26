@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import require_local_console_workspace
+from app.api.sessions import console_workspace
 from app.api.chat import _audit_unavailable_error, _elapsed_ms, _load_workspace_policies, read_json_body
 from app.api.errors import GatewayError
 from app.audit.queries import StageTiming
@@ -49,7 +49,7 @@ class InspectionResult(BaseModel):
 async def inspect(
     request: Request,
     response: Response,
-    workspace_id: UUID = Depends(require_local_console_workspace),
+    workspace_id: UUID = Depends(console_workspace),
     session: Session = Depends(get_db_session),
 ) -> InspectionResult:
     started = perf_counter()

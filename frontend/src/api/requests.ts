@@ -1,5 +1,5 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { API_BASE_URL } from './health'
+import { consoleFetch } from './session'
 
 export type Decision = 'allow' | 'redact' | 'block' | 'error'
 
@@ -59,7 +59,7 @@ export const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 export class ConsoleDenied extends Error {}
 
 export async function read<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/${path}`, {
+  const response = await consoleFetch(path, {
     signal, cache: 'no-store', headers: { Accept: 'application/json' },
   })
   if (response.status === 403) throw new ConsoleDenied()

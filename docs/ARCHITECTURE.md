@@ -2,11 +2,45 @@
 
 ## Architectural Style
 
-Sieve is a **modular monolith**: a single deployable FastAPI backend and a single React SPA frontend backed by PostgreSQL. This avoids premature distributed complexity while preserving strict internal module boundaries.
+Unleak is a **modular monolith**: a single deployable FastAPI backend and a single React SPA frontend backed by PostgreSQL. This avoids premature distributed complexity while preserving strict internal module boundaries.
+
+## Phase 7A plan
+
+Phase 7A.3 adds opt-in localhost endpoints in `api/google.py`. The callback commits consumption of a bound attempt before network I/O. After ID token verification it uses `console_identity.py` to provision membership and commits session rotation before returning a cookie. `api/sessions.py` checks the active user, membership, session and CSRF token in Google mode. It locks membership for the authorized transaction and serializes rotation and logout against session use. Local mode retains its seeded workspace boundary.
+
+The running console stays local-only. The rename preserves database and volume names, `SIEVE_*`, `sv_live_`, API paths and saved UI preferences. See [console access](CONSOLE_AUTH.md) and [planned migrations](DATABASE.md#phase-7a-planned-migrations).
+
+| Boundary | Planned responsibility |
+| --- | --- |
+| React | Public landing and Quickstart, Google redirect, demo entry, session bootstrap and role-aware console. Clear workspace caches on identity change. |
+| FastAPI `api/` | Explicit public route allowlist, Host and Origin checks, scoped credentialed CORS, CSRF and principal dependencies. Gateway Bearer authentication stays independent. |
+| `auth/` | Google code exchange, OIDC verification with a maintained library, sessions, invitations, demo binding and rate limits. |
+| `workspaces/` | Atomic private workspace provisioning and membership authorization. New workspaces use mock routing. No implied access to an existing workspace. |
+| `notifications/` | Resend adapter, delivery preferences, rate limits and fixed templates. No raw inspection content or key material. |
+| PostgreSQL | Persist state through SQLAlchemy and Alembic. No local identity service, Redis or message broker. |
+
+Keep `SIEVE_CONSOLE_LOCAL_ONLY=true` throughout development. Future `SIEVE_CONSOLE_AUTH=local` is development-only. In `google` mode require the correct principal even on loopback. Reject unknown modes, incomplete Google configuration and inconsistent settings. Production must require Google mode, HTTPS, exact trusted hosts and origins, explicit proxy trust, no development bridge and no local fallback. Do not expose the console before review.
+
+Current CORS disables credentials and omits the CSRF header. Scope new credentialed CORS to the console. The Google callback is the sole cross-site navigation exception to its request checks. Public landing simulations run in the browser. Anonymous demos use isolated fixtures. Neither path may forward to a provider.
+
+## Optional Resend delivery
+
+Delivery requires `SIEVE_EMAIL_ENABLED=true`, a server-only `RESEND_API_KEY` and verified `SIEVE_EMAIL_FROM`. Refuse incomplete enabled settings. When off, skip client initialization, sends and backlog creation. Demo workspaces never send email. Google authentication, mail and Groq activation are independent.
+
+| Trigger | Recipient and content |
+| --- | --- |
+| First provisioning | Verified user once, with a fixed console link |
+| Invitation | Intended invitee only, with an expiring single-use link. Disable link tracking. |
+| Gateway key creation or revocation | Workspace owners, action and time only |
+| Security alert | Opted-in owners, configured category, threshold and aggregate count within a time window |
+
+After commit, run a best-effort in-process task. Recheck the verified recipient and current membership, except for the addressed invitation. Atomically reserve a unique delivery key and budget. Proposed caps are five invitations per recipient per hour, one alert per workspace and category per 15 minutes and 30 messages per workspace per hour. Use a short timeout, no automatic retries and manual invitation reissue that revokes the previous link.
+
+Process interruption can lose a notification. Mail failure must never roll back sign-in, key changes or audit commits, or alter a gateway decision. Exclude prompts, replies, previews, matched values, credentials, login codes and free-form user text. Handle a raw invitation token only in memory until manual sharing or delivery. Never log addresses, links, message bodies or Resend responses. Store only sanitized delivery status.
 
 ## Backend Module Boundaries (`backend/app/`)
 
-Dependencies flow strictly downward/inward; modules communicate through explicit Python interfaces and Pydantic domain models—never cross-importing private ORM internals.
+Dependencies flow strictly downward/inward; modules communicate through explicit Python interfaces and Pydantic domain models. Never cross-importing private ORM internals.
 
 ```text
 api/ ──► gateway/ ──► detection/
@@ -23,21 +57,21 @@ api/ ──► gateway/ ──► detection/
 
 | Module | Responsibility | Forbidden |
 | :--- | :--- | :--- |
-| `api/` | FastAPI routers (`/health`, `/v1/chat/completions`, `/api/v1/workspaces`, `/api/v1/policies`, `/api/v1/events`, `/api/v1/playground`), mandatory gateway key auth dependency, local-only console guards, HTTP mapping | Business logic, direct SQL queries |
+| `api/` | FastAPI routers (`/health`, `/v1/chat/completions`, `/api/v1/requests`, `/api/v1/policies`, `/api/v1/events`, `/api/v1/playground`), mandatory gateway key auth dependency, local-only console guards, HTTP mapping | Business logic, direct SQL queries |
 | `workspaces/` | Single seeded local workspace management (initially), gateway API key creation/revocation, cryptographic key hashing & verification | Accessing LLM providers |
 | `gateway/` | Orchestrates the 5-stage checkpoint pipeline, validates OpenAI-compatible non-streaming text requests (rejecting streaming/tools/multimodal), handles `playground` vs `gateway` execution | Direct DB session management outside UoW/audit service |
 | `detection/` | Local Presidio, credential regex and Horizon Small inspection. Outputs normalized `Finding` objects and propagates failures. TF-IDF remains benchmark-only. | Persisting logs, mutating policies |
 | `policies/` | Deterministic multi-policy evaluator: evaluates all enabled workspace policies in deterministic order (`priority ASC, created_at ASC, id ASC`) with `block` > `redact` > `allow` precedence | Calling external networks or ML models |
 | `providers/` | Async `LLMProvider` protocol, local `MockProvider` and offline-tested HTTPX `GroqProvider` adapter | Reading workspace audit logs or client API keys |
-| `audit/` | Persists sanitized event metadata only (`security_events` + `detection_findings`), stage timings, and character-count stats—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes | Storing raw/preview prompts, responses, unkeyed hashes, or secret values |
+| `audit/` | Persists sanitized event metadata only (`security_events` + `detection_findings`), stage timings, and character-count stats. Never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes | Storing raw/preview prompts, responses, unkeyed hashes, or secret values |
 | `db/` | SQLAlchemy 2.x async/sync engine, session lifecycle, Alembic migration config | Business/security logic |
 
 ## Frontend Module Boundaries (`frontend/src/`)
 
 - `api/`: Typed HTTP client (`fetch`/wrapper) and TanStack Query hooks (`useOverview`, `useEvents`, `usePolicies`, `usePlaygroundRun`).
-- `components/ui/`: shadcn/ui primitives styled with Sieve Tailwind tokens.
-- `components/checkpoint/`: Reusable 5-stage checkpoint instrument component shared by Overview and Playground.
-- `pages/`: Route views (`OverviewPage`, `RequestsPage`, `PoliciesPage`, `PlaygroundPage`) wired via React Router.
+- `components/ui/`: shadcn/ui primitives styled with Unleak Tailwind tokens.
+- `components/`: Overview simulation and Playground inspection replay share synthetic examples.
+- `pages/`: Route views (`OverviewPage`, `RequestsPage`, `PoliciesPage`, `PlaygroundPage`, `QuickstartPage`) wired via React Router.
 
 ## Request & Response Execution Pipeline
 
@@ -57,7 +91,7 @@ api/ ──► gateway/ ──► detection/
    - If `BLOCK`, skip provider call and return sanitized `403` security block response.
    - Otherwise forward clean/redacted prompt to `providers/` (`MockProvider` or `GroqProvider` using env-configured credentials).
    - If `inspect_response` is enabled, run PII + credential detection on provider output (failing closed on detector error); mask or block before returning an OpenAI-compatible response.
-6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts)—never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
+6. **Record Sanitized Audit Event**: `audit/` persists sanitized event metadata only (decision, stage timings, finding categories/counts, character counts). Never raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes.
 
 ## Policy evaluation
 
@@ -88,11 +122,11 @@ Findings preserve message-relative character spans and recognizer scores, includ
 
 ## Credential patterns
 
-Phase 3E runs `credential` then `pii` through `DetectionService` on requests and validated mock responses. Both are required. The gateway replaces all reported spans with typed placeholders before forwarding or returning content. A failed inspection or redaction returns 503. Configurable policy evaluation remains deferred.
+Phase 3E runs `credential` then `pii` through `DetectionService` on requests and validated mock responses. Both are required. Workspace policies decide which spans require redaction. Failed inspection or redaction returns 503.
 
 | Category | Supported shapes | Severity / confidence |
 | --- | --- | --- |
-| `API_KEY` | Sieve `sv_live_` + 8 lowercase hex digits + underscore + 43 URL-safe characters, `gsk_` + 32–64 alphanumerics, `sk-` + 20–200 URL-safe characters | critical / 0.98 |
+| `API_KEY` | Unleak `sv_live_` + 8 lowercase hex digits + underscore + 43 URL-safe characters, `gsk_` + 32–64 alphanumerics, `sk-` + 20–200 URL-safe characters | critical / 0.98 |
 | `AWS_ACCESS_KEY` | `AKIA` or `ASIA` + 16 uppercase letters or digits, identifier only | high / 0.99 |
 | `GITHUB_TOKEN` | `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` + 36 alphanumerics, or `github_pat_` + 82 alphanumerics or underscores | critical / 0.99 |
 | `PRIVATE_KEY` | PEM opening marker only, generic or RSA, EC, DSA, OPENSSH or ENCRYPTED | critical / 0.99 |
@@ -111,8 +145,8 @@ External dispatch requires enabled credential blocking and PII redaction or bloc
 
 The adapter targets the fixed [Groq chat completions endpoint](https://console.groq.com/docs/api-reference), maps `max_tokens` to `max_completion_tokens`, and returns one validated text choice. Each call owns and closes its async client, uses `SIEVE_PROVIDER_TIMEOUT_SECONDS`, ignores proxy environment variables and disables redirects. There are no retries. Upstream authentication failures map to provider unavailability (503). Error bodies are discarded.
 
-- **Gateway API Keys**: Generated with high entropy (`sv_live_<prefix>_<secret>`). Only `key_prefix` and a keyed/salted cryptographic hash (`HMAC-SHA256` with server pepper or `Argon2id`) are stored. The raw key is shown once at creation.
-- **Provider Credentials**: Stored strictly in server environment configuration (e.g., `GROQ_API_KEY`) initially—never stored in database tables or serialized in API responses. Database-backed encrypted credential storage is deferred.
+- **Gateway API Keys**: Generated with high entropy (`sv_live_<prefix>_<secret>`). Only `key_prefix` and a keyed digest (`HMAC-SHA256` with server pepper) are stored. The raw key is shown once at creation.
+- **Provider Credentials**: Stored strictly in server environment configuration (e.g., `GROQ_API_KEY`) initially. Never stored in database tables or serialized in API responses. Database-backed encrypted credential storage is deferred.
 - **Console Access Boundary**: Unauthenticated console endpoints are local-only during MVP development; authentication for the console is a mandatory gate before public deployment.
 - **Workspace Isolation**: Every repository/service query requires `workspace_id` as an explicit parameter; cross-workspace IDs return `404`.
-- **Fail-Closed Defaults**: If any required detector (credential regex, PII analyzer when enabled, or injection classifier when enabled) fails to load, errors, or times out, Sieve fails closed and refuses to forward the request rather than silently bypassing inspection.
+- **Fail-Closed Defaults**: If any required detector (credential regex, PII analyzer when enabled, or injection classifier when enabled) fails to load, errors, or times out, Unleak fails closed and refuses to forward the request rather than silently bypassing inspection.

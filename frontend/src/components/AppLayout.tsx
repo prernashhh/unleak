@@ -1,34 +1,69 @@
 import { BookOpen, FlaskConical, LayoutGrid, ListFilter, SlidersHorizontal } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 
-import { useHealthQuery } from '@/api/health'
-import { Status } from '@/components/Status'
-import { RefreshButton } from '@/components/ui/refresh-button'
+import { googleMode, logout, useMember, type Member } from '@/api/session'
+import { Button, ButtonLink } from '@/components/ui/button'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { PasswordForm } from '@/components/PasswordForm'
 import { cn } from '@/lib/utils'
 
 const navigation = [
-  { to: '/', label: 'Overview', icon: LayoutGrid },
+  { to: googleMode ? '/overview' : '/', label: 'Overview', icon: LayoutGrid },
   { to: '/requests', label: 'Requests', icon: ListFilter },
   { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
   { to: '/playground', label: 'Playground', icon: FlaskConical },
   { to: '/quickstart', label: 'Quickstart', icon: BookOpen },
 ]
 
-function Connection() {
-  const health = useHealthQuery()
-  const state = health.isPaused || health.isError ? 'offline' : health.isPending ? 'checking' : 'online'
+function Account({ member }: { member: Member }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const signOut = useMutation({ mutationFn: logout, retry: false, networkMode: 'always' })
+  useEffect(() => {
+    if (!open) return
+    function outside(event: Event) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+    }
+  }, [open])
   return (
-    <div className="flex items-center gap-1">
-      <Status state={state} />
-      <RefreshButton variant="ghost" size="sm" className="size-10 p-0" busy={health.isFetching}
-        aria-label="Refresh backend connection status" title="Refresh backend connection status"
-        onClick={() => void health.refetch()} />
+    <div className="relative" ref={root} onKeyDown={event => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }}>
+      <button ref={trigger} type="button" aria-label="Account" aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="grid size-10 cursor-pointer place-items-center rounded-full bg-electric-lime font-display text-lg font-bold text-dark-ink transition hover:brightness-95">
+        {Array.from(member.email)[0].toUpperCase()}
+      </button>
+      {open && <div className="surface absolute top-full right-0 z-30 mt-3 max-h-[70dvh] w-[min(19rem,85vw)] space-y-3 overflow-y-auto p-4 text-sm shadow-lg">
+        <p className="font-semibold [overflow-wrap:anywhere]">{member.email}</p>
+        <p className="text-muted [overflow-wrap:anywhere]">{member.workspace_name} · <span className="capitalize">{member.role}</span></p>
+        <details>
+          <summary className="mb-3 cursor-pointer font-semibold">Set or reset password</summary>
+          <PasswordForm enroll />
+        </details>
+        <Button className="w-full" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+          {signOut.isPending ? 'Signing out…' : 'Sign out'}
+        </Button>
+        {signOut.isError && <span role="alert">Could not confirm sign-out. Try again.</span>}
+      </div>}
     </div>
   )
 }
 
 export function AppLayout() {
+  const member = useMember()
   // Opening a request keeps the same section, so the list is not remounted.
   const section = useLocation().pathname.split('/')[1]
   return (
@@ -39,7 +74,7 @@ export function AppLayout() {
       <header className="sticky top-0 z-20 border-b border-line bg-canvas/90 backdrop-blur max-sm:static">
         <div className="shell flex flex-wrap items-center justify-between gap-y-3 py-3.5 lg:py-5">
           <Link to="/" className="flex items-center gap-2 font-display text-[1.8rem] font-bold tracking-[-0.055em]">
-            <img src="/favicon.svg" alt="" width="36" height="38" /> Sieve
+            <img src="/favicon.svg" alt="" width="36" height="38" /> Unleak
           </Link>
           <nav aria-label="Primary" className="order-last grid w-full grid-cols-5 sm:gap-1 xl:order-none xl:flex xl:w-auto">
             {navigation.map(({ to, label, icon: Icon }) => (
@@ -53,8 +88,8 @@ export function AppLayout() {
             ))}
           </nav>
           <div className="flex items-center gap-1">
-            <Connection />
             <ThemeToggle />
+            {member ? <Account member={member} /> : <ButtonLink to="/sign-in" variant="lime" size="sm">Sign in / Sign up</ButtonLink>}
           </div>
         </div>
       </header>
