@@ -11,12 +11,11 @@ const badgeVariants = cva(
         lime: 'bg-electric-lime text-dark-ink',
         ice: 'bg-ice-blue text-dark-ink',
         orange: 'bg-safety-orange text-dark-ink',
-        chalk: 'bg-chalk text-dark-ink',
-        white: 'bg-white text-dark-ink',
+        neutral: 'bg-subtle text-ink',
       },
     },
     defaultVariants: {
-      variant: 'chalk',
+      variant: 'neutral',
     },
   },
 )

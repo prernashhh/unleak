@@ -1,10 +1,14 @@
 """Local console integration against the isolated PostgreSQL audit tables."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
 
 from app.audit.schemas import AuditFindingRecord, SecurityEventRecord
 from app.audit.service import record_security_event
@@ -67,8 +71,50 @@ def test_filtered_pagination_is_stable_and_workspace_scoped(console, db_session)
     for page, expected in enumerate(sorted(ids[:2], reverse=True), 1):
         body = client.get(REQUESTS, params=dict(params, page=page)).json()
         assert body["total"] == 2
+        assert body["workspace_name"] == "Local"
+        assert body["items"][0]["request_number"] == ids.index(expected) + 1
         assert [item["request_id"] for item in body["items"]] == [str(expected)]
     assert client.get(REQUESTS, params=dict(params, page=3)).json()["items"] == []
+
+
+def test_numbers_survive_finalization_and_deletion(console, db_session):
+    client, local, other = console
+    foreign = record(db_session, other)
+    key = record(db_session, local, "error", failure_reason="audit_incomplete")
+    assert db_session.get(SecurityEvent, foreign).request_number == 1
+    assert client.get(f"{REQUESTS}/{key}").json()["request_number"] == 1
+    record_security_event(db_session, SecurityEventRecord(
+        workspace_id=local, request_id=key, decision="allow", model="mock-echo-v1",
+        latency_ms=11, status_code=200,
+    ), finalize=True)
+    assert client.get(f"{REQUESTS}/{key}").json()["request_number"] == 1
+    second = record(db_session, local, source="playground")
+    assert db_session.get(SecurityEvent, second).request_number == 2
+    db_session.delete(db_session.get(SecurityEvent, second))
+    db_session.flush()
+    third = record(db_session, local)
+    assert client.get(f"{REQUESTS}/{third}").json()["request_number"] == 3
+
+
+def test_concurrent_inserts_allocate_independent_workspace_numbers(test_engine):
+    ids = [uuid4(), uuid4()]
+    with Session(test_engine) as session, session.begin():
+        session.add_all(Workspace(id=key, name="Synthetic", slug=key.hex) for key in ids)
+    gate = Barrier(6, timeout=15)
+
+    def insert(workspace):
+        with Session(test_engine) as session, session.begin():
+            gate.wait()
+            key = record(session, workspace)
+            return session.get(SecurityEvent, key).request_number
+
+    try:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            numbers = list(pool.map(insert, ids * 3))
+        assert sorted(numbers[::2]) == sorted(numbers[1::2]) == [1, 2, 3]
+    finally:
+        with Session(test_engine) as session, session.begin():
+            session.execute(delete(Workspace).where(Workspace.id.in_(ids)))
 
 
 def test_inspector_projects_only_local_metadata(console, db_session):

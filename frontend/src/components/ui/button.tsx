@@ -5,14 +5,14 @@ import { Link, type LinkProps } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-full border border-transparent font-semibold text-sm transition duration-200 cursor-pointer active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 rounded-full border border-transparent font-semibold text-sm transition duration-200 cursor-pointer active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
-        primary: 'bg-forest text-white hover:bg-dark-ink focus-visible:outline-forest',
-        lime: 'bg-electric-lime text-dark-ink hover:bg-white focus-visible:outline-white',
-        outline: 'border-dark-ink bg-white text-dark-ink hover:bg-chalk',
-        ghost: 'text-dark-ink hover:bg-dark-ink/5',
+        primary: 'bg-primary text-on-primary hover:brightness-110 motion-safe:hover:-translate-y-px',
+        lime: 'bg-electric-lime text-dark-ink motion-safe:hover:-translate-y-px hover:bg-white',
+        outline: 'border-control bg-surface text-ink hover:bg-subtle',
+        ghost: 'text-ink hover:bg-ink/10',
       },
       size: {
         sm: 'h-8 px-3 text-xs',

@@ -7,10 +7,12 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
     Double,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -39,6 +41,7 @@ class Workspace(Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
+    last_request_number: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -246,6 +249,7 @@ class SecurityEvent(Base):
 
     __tablename__ = "security_events"
     __table_args__ = (
+        UniqueConstraint("workspace_id", "request_number", name="uq_event_workspace_number"),
         CheckConstraint(
             "source IN ('gateway', 'playground')",
             name="source_valid",
@@ -298,6 +302,7 @@ class SecurityEvent(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"),
         nullable=False,
     )
+    request_number: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue())
     api_key_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("api_keys.id", ondelete="SET NULL"),

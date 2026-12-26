@@ -1,4 +1,6 @@
-import { ChevronLeft, ChevronRight, Inbox, RefreshCw } from 'lucide-react'
+import { requestName, workspaceName } from '@/lib/labels'
+import type { CSSProperties } from 'react'
+import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { categoryLabels, ConsoleDenied, pageSize, useRequests, type Summary } from '@/api/requests'
@@ -6,6 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/EmptyState'
 import { InspectionTime, Outcome } from '@/components/Inspection'
 import { RequestPanel } from '@/components/RequestPanel'
 import { Button } from '@/components/ui/button'
+import { RefreshButton } from '@/components/ui/refresh-button'
 import { cn } from '@/lib/utils'
 
 const filters = [
@@ -16,7 +19,7 @@ const filters = [
   { key: 'source', label: 'Source', options: new Map([['gateway', 'Gateway'], ['playground', 'Playground']]) },
 ]
 
-const control = 'block mt-1 h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 text-sm font-medium text-dark-ink'
+const control = 'block mt-1 h-11 w-full min-w-0 rounded-xl border border-control bg-surface px-3 text-sm font-medium text-ink'
 
 function dateParam(value: string | null) {
   if (!value || !/^\d{4}-\d\d-\d\d$/.test(value) || !Number.isFinite(Date.parse(value))) return ''
@@ -31,13 +34,13 @@ function RequestTable({ rows, search }: { rows: Summary[]; search: string }) {
           <th key={label} scope="col" className="px-3 py-4 font-semibold">{label}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-line">
-        {rows.map(row => (
-          <tr key={row.request_id} className="group relative grid grid-cols-2 items-center gap-2 px-3 py-4 transition-colors hover:bg-chalk focus-within:bg-chalk md:table-row md:[&>td]:px-3 md:[&>td]:py-4">
+        {rows.map((row, index) => (
+          <tr key={row.request_id} style={{ '--i': index } as CSSProperties} className="item-enter group relative grid grid-cols-2 items-center gap-2 px-3 py-4 transition-colors hover:bg-subtle focus-within:bg-subtle md:table-row md:[&>td]:px-3 md:[&>td]:py-4">
             <td>
               <Link to={`/requests/${row.request_id}${search}`} state={{ fromList: true }}
-                aria-label={`Inspect request ${row.request_id}`}
-                className="font-mono text-sm font-semibold text-forest after:absolute after:inset-0 group-hover:underline">
-                {row.request_id.slice(0, 8)}
+                aria-label={`Inspect ${requestName(row.request_number)}`}
+                className="text-sm font-semibold text-accent after:absolute after:inset-0 group-hover:underline">
+                {requestName(row.request_number)}
               </Link>
             </td>
             <td className="text-muted max-md:text-right"><InspectionTime date={row.created_at} /></td>
@@ -46,8 +49,8 @@ function RequestTable({ rows, search }: { rows: Summary[]; search: string }) {
             <td className="text-muted tabular-nums">
               {!row.incomplete && <><span className="md:hidden">HTTP </span>{row.status_code}</>}
             </td>
-            <td className="tabular-nums max-md:text-right">{row.incomplete ? '—' : row.latency_ms.toLocaleString() + ' ms'}</td>
-            <td className="hidden md:table-cell"><ChevronRight className="size-4 text-muted" aria-hidden /></td>
+            <td className="tabular-nums max-md:text-right">{!row.incomplete && row.latency_ms.toLocaleString() + ' ms'}</td>
+            <td className="hidden md:table-cell"><ChevronRight className="size-4 text-muted transition-transform motion-safe:group-hover:translate-x-1" aria-hidden /></td>
           </tr>
         ))}
       </tbody>
@@ -99,16 +102,14 @@ export function RequestsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-4xl font-bold">Requests</h1>
-          <p className="mt-1 text-sm text-muted">Gateway and Playground inspections · Metadata only</p>
+          {query.data && <p className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{workspaceName(query.data.workspace_name)}</p>}
         </div>
-        <Button variant="outline" aria-label="Refresh requests" disabled={query.isFetching || !valid}
-          onClick={() => void query.refetch()} className="size-11 shrink-0 p-0">
-          <RefreshCw className={cn('size-4', query.isFetching && 'animate-spin')} aria-hidden />
-        </Button>
+        <RefreshButton aria-label="Refresh requests" busy={query.isFetching} disabled={!valid}
+          onClick={() => void query.refetch()} className="size-11 shrink-0 p-0" />
       </div>
-      <div className="grid grid-cols-2 items-end gap-3 text-xs font-semibold text-muted sm:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto]">
+      <div className="grid grid-cols-2 items-end gap-3 text-xs font-semibold text-muted sm:grid-cols-3 lg:flex lg:flex-wrap lg:*:not-[button]:w-48">
         {filters.map(({ key, label, options }) => (
           <label key={key} className="min-w-0">{label}
             <select className={control} value={selected.get(key) ?? ''} onChange={e => change(key, e.target.value)}>
@@ -130,13 +131,13 @@ export function RequestsPage() {
         : query.isPending ? <LoadingState label="Loading inspections…" />
         : !query.data.items.length ? (
           <EmptyState icon={Inbox} title={page > 1 ? 'No more requests' : filtered ? 'No matching requests' : 'No requests yet'}
-            description={filtered ? 'Try a wider date range or clear the filters.' : 'Inspections appear here as the gateway and Playground receive requests.'}
+            description={filtered ? 'Try a wider date range or clear the filters.' : 'Run a Playground inspection or send a gateway request.'}
             action={page > 1 && <Button onClick={() => change('page', '')}>First page</Button>} />
         ) : (
-          <div className="surface px-2 sm:px-4">
+          <div className="border-y border-line">
             <RequestTable rows={query.data.items} search={suffix} />
             <nav aria-label="Request pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-2 py-4 text-sm">
-              <span className="text-muted" aria-live="polite">{(page - 1) * pageSize + 1}–{(page - 1) * pageSize + query.data.items.length} of {query.data.total.toLocaleString()}</span>
+              <span className="text-muted" aria-live="polite">{(page - 1) * pageSize + 1} to {(page - 1) * pageSize + query.data.items.length} of {query.data.total.toLocaleString()}</span>
               <div className="flex items-center gap-2">
                 <Button variant="ghost" aria-label="Previous page" className="size-11 p-0" disabled={page === 1}
                   onClick={() => change('page', String(page - 1))}><ChevronLeft className="size-4" /></Button>

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.audit.schemas import AuditDecision, AuditFindingRecord, AuditProviderType, AuditSource
 from app.audit.service import INCOMPLETE
-from app.db.models import DetectionFinding, SecurityEvent
+from app.db.models import DetectionFinding, SecurityEvent, Workspace
 from app.policies.schemas import ReasonCode
 
 _REASONS = frozenset(get_args(ReasonCode)) | {
@@ -41,6 +41,7 @@ class RequestFilters(BaseModel):
 
 class RequestSummary(BaseModel):
     request_id: UUID = Field(validation_alias="id")
+    request_number: int = Field(gt=0)
     created_at: datetime
     source: AuditSource
     provider_type: AuditProviderType
@@ -51,6 +52,7 @@ class RequestSummary(BaseModel):
 
 
 class RequestPage(BaseModel):
+    workspace_name: str
     items: list[RequestSummary]
     total: int
     page: int
@@ -117,7 +119,7 @@ def list_requests(session: Session, workspace_id: UUID, filters: RequestFilters)
     total = session.scalar(select(func.count()).select_from(SecurityEvent).where(*conditions))
     rows = session.execute(
         select(
-            SecurityEvent.id, SecurityEvent.created_at, SecurityEvent.source,
+            SecurityEvent.id, SecurityEvent.request_number, SecurityEvent.created_at, SecurityEvent.source,
             SecurityEvent.provider_type, SecurityEvent.decision,
             SecurityEvent.failure_reason.is_not_distinct_from(INCOMPLETE).label("incomplete"),
             SecurityEvent.latency_ms, SecurityEvent.status_code,
@@ -128,6 +130,7 @@ def list_requests(session: Session, workspace_id: UUID, filters: RequestFilters)
         .limit(filters.page_size)
     )
     return RequestPage(
+        workspace_name=session.scalar(select(Workspace.name).where(Workspace.id == workspace_id)),
         items=[RequestSummary.model_validate(row) for row in rows.mappings()],
         total=total,
         page=filters.page,
@@ -168,6 +171,7 @@ def request_detail(session: Session, workspace_id: UUID, request_id: UUID) -> Re
     codes = [*stored, event.failure_reason] if isinstance(stored, list) else [event.failure_reason]
     return RequestDetail(
         id=event.id,
+        request_number=event.request_number,
         created_at=event.created_at,
         source=event.source,
         provider_type=event.provider_type,

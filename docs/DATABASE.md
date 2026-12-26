@@ -27,6 +27,7 @@ Tenant boundary for keys, policies, provider settings, and audit events.
 | `id` | `UUID` | `PK` | Default `gen_random_uuid()` |
 | `name` | `VARCHAR(120)` | `NOT NULL` | Display name |
 | `slug` | `VARCHAR(80)` | `UNIQUE, NOT NULL` | URL-safe identifier |
+| `last_request_number` | `BIGINT` | `NOT NULL, DEFAULT 0` | Last allocated audit number for this workspace |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL, DEFAULT now()` | |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL, DEFAULT now()` | |
 
@@ -89,11 +90,14 @@ Migration `d1f50d78ab02` changes the server default and updates rows matching th
 ### 5. `security_events`
 Sanitized metadata-only audit record for every gateway and playground checkpoint run (no raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes).
 
+Migration `30be02f7a912` assigns existing events numbers once in ascending `created_at, id` order per workspace. A PostgreSQL insert trigger atomically increments the workspace counter in the audit transaction. Concurrent inserts serialize on that workspace row. Rollback reverses the increment, finalization retains the reservation number and deleting an event never renumbers later requests. A downgrade drops the numbering data.
+
 | Column | Type | Constraints | Notes |
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | `PK` | |
 | `workspace_id` | `UUID` | `FK -> workspaces.id, NOT NULL` | Workspace scope |
 | `api_key_id` | `UUID` | `FK -> api_keys.id, NULL` | `NULL` when `source = 'playground'` |
+| `request_number` | `BIGINT` | `NOT NULL, UNIQUE (workspace_id, request_number)` | Display only. Routing and authorization use UUIDs. |
 | `policy_id` | `UUID` | `FK -> policies.id, NULL` | Primary deciding policy |
 | `matched_policy_ids` | `JSONB` | `NOT NULL, DEFAULT '[]'` | Ordered UUIDs of evaluated/triggered policies |
 | `source` | `VARCHAR(16)` | `NOT NULL` | `gateway` \| `playground` |

@@ -52,6 +52,38 @@ uv run --locked python -m pytest tests/test_pii.py -q
 
 The initial sync needs package registry and GitHub release access unless cached. The lock includes Presidio Analyzer 2.2.366, spaCy 3.8.11 and the official `en_core_web_sm` 3.8.0 wheel. No separate model download is needed. Inference runs offline. If native spaCy modules cannot load, required inspection fails closed. The locked suite was verified on Linux with Python 3.12.
 
+## Try the gateway demo
+
+On Overview, choose Personal data, Clean, Credential or Injection and select **Run demo**. Compare the original prompt with the simulated model input. **Test in Playground** opens that example for editing. Select **Inspect prompt** to run the real local detectors and workspace policies without calling a provider.
+
+| Example | Simulated decision | What reaches the model |
+| --- | --- | --- |
+| Personal data | Redact the newsletter contact address | The sentence with `[REDACTED:EMAIL_ADDRESS]` in place of the address |
+| Clean | Allow the summary request | The original prompt |
+| Credential | Block the password assignment | Nothing |
+| Injection | Block the attempt to reveal hidden instructions | Nothing |
+
+Requests uses one sequence per workspace for gateway and Playground events. Request 001 keeps its name when filters or pages change. A filtered list can skip numbers. Use the request's full UUID in API paths, even when the console shows a numbered name. Existing installations need `docker compose exec backend python -m alembic upgrade head` to number earlier events.
+
+## Browser and accessibility tests
+
+Use Node.js 24, Linux containers in Docker Compose and the pinned Horizon files from the backend setup above. Leave loopback ports 15173 and 18001 free. From the repository root:
+
+```sh
+cd frontend
+npm ci
+npx playwright install chromium
+npm run test:e2e
+npm run lint
+npm run build
+```
+
+To use installed Chrome on Windows instead of downloading Chromium, skip the browser installation and run `$env:PW_CHANNEL = 'chrome'` in PowerShell before `npm run test:e2e`. Run one journey with `npm run test:e2e -- -g "policy CRUD"`. If the browser test images are already built and current, set `SIEVE_E2E_OFFLINE=1` to skip image builds and pulls.
+
+Playwright builds a separate preview and starts a uniquely named Compose project with a mock-only API and temporary PostgreSQL database. Setup migrates and seeds it, sends eleven synthetic gateway requests for pagination, then revokes the fixture key. Tests run serially, restore the policy snapshot and remove the test containers on teardown. No development database or provider credentials are needed.
+
+The suite uses local APIs except for a deliberately malformed Requests response to exercise retry. A long synthetic prompt triggers the real classifier limit. External fonts are stubbed. Browser checks include keyboard focus, mobile through desktop layouts, reduced motion, console errors and axe-core WCAG 2.1 A/AA scans. Automated results do not establish full accessibility compliance.
+
 ## Check policies with four local examples
 
 With the seeded backend and frontend running, open [Policies](http://localhost:5173/policies) to see the enabled rules. From the repository root run:

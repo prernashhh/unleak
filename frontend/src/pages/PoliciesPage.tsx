@@ -6,7 +6,7 @@ import { ConsoleDenied } from '@/api/requests'
 import { EmptyState, ErrorState, LoadingState } from '@/components/EmptyState'
 import { PolicyDialog, type Mode } from '@/components/PolicyDialog'
 import { Status } from '@/components/Status'
-import { Badge } from '@/components/ui/badge'
+import { policyName } from '@/lib/labels'
 import { Button } from '@/components/ui/button'
 
 export function PoliciesPage() {
@@ -29,7 +29,7 @@ export function PoliciesPage() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-4xl font-bold">Policies</h1>
-          <p className="mt-2 text-sm text-muted">Lower priorities run first. Block overrides redact, and redact overrides allow.</p>
+          <p className="mt-2 text-sm text-muted">Lower numbers run first. Block takes precedence over redact, then allow.</p>
         </div>
         <Button variant="primary" disabled={!query.isSuccess || change.isPending} onClick={() => open({ kind: 'create' })}>
           <Plus size={18} aria-hidden />New policy
@@ -38,20 +38,25 @@ export function PoliciesPage() {
       {!mode && error && <p role="alert" className="surface border-l-4 border-l-safety-orange p-4">{error}</p>}
       {query.isPending ? <LoadingState label="Loading policies" />
         : query.isError ? <ErrorState denied={query.error instanceof ConsoleDenied} onRetry={() => query.refetch()} />
-        : !query.data.length ? <EmptyState icon={SlidersHorizontal} title="No policies" description="Create a policy to define workspace protections." />
+        : !query.data.length ? <EmptyState icon={SlidersHorizontal} title="No policies" description="Add a rule for credentials, personal data or prompt injection." />
         : query.data.map(policy => {
           const { id, config } = policy
           return (
-            <article key={id} className="surface space-y-4 p-5 sm:p-6">
+            <article key={id} className="item-enter surface transition-shadow hover:shadow-lg grid gap-4 p-5 sm:p-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] xl:items-center xl:gap-8">
+              <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-xl font-bold [overflow-wrap:anywhere]">{config.name}</h2>
-                <Badge variant={config.is_enabled ? 'lime' : 'chalk'}>{config.is_enabled ? 'Enabled' : 'Disabled'}</Badge>
+                <h2 className="text-xl font-bold [overflow-wrap:anywhere]">{policyName(config.name)}</h2>
+                <span className="text-sm font-semibold">{config.is_enabled ? 'Enabled' : 'Disabled'}</span>
                 <span className="text-sm text-muted">Priority {config.priority}</span>
               </div>
-              {config.description && <p className="text-sm text-muted [overflow-wrap:anywhere]">{config.description}</p>}
-              <dl className="grid gap-4 rounded-2xl bg-chalk p-4 sm:grid-cols-3">
+              {config.description && <details className="text-sm text-muted">
+                <summary className="cursor-pointer font-medium">Description</summary>
+                <p className="mt-1 [overflow-wrap:anywhere]">{config.description}</p>
+              </details>}
+              </div>
+              <dl className="grid gap-4 sm:grid-cols-3 sm:divide-x sm:divide-line">
                 {categories.map(key => (
-                  <div key={key} className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-start">
+                  <div key={key} className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-start sm:not-first:pl-5">
                     <dt className="text-sm font-semibold">{rules[key].label}
                       {key === 'injection' && config.injection.enabled && <span className="font-normal"> ≥ {config.injection.threshold}</span>}
                     </dt>
@@ -59,7 +64,7 @@ export function PoliciesPage() {
                   </div>
                 ))}
               </dl>
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 xl:flex-col xl:items-end">
                 <span className="text-sm text-muted">{config.inspect_response ? 'Requests and responses' : 'Requests only'}</span>
                 <fieldset disabled={change.isPending} className="flex flex-wrap gap-1">
                   <Button size="sm" onClick={() => open({ kind: 'edit', policy })}>Edit</Button>

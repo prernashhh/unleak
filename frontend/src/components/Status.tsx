@@ -13,9 +13,11 @@ const states = {
 
 export function Status({ state }: { state: keyof typeof states }) {
   const { label, variant, icon: Icon } = states[state]
+  // The header keeps its connection label for screen readers only on narrow phones.
+  const connection = state === 'checking' || state === 'online' || state === 'offline'
   return (
-    <Badge variant={variant} role="status">
-      <Icon className="size-3.5" aria-hidden />{label}
+    <Badge variant={variant} role="status" title={connection ? label : undefined}>
+      <Icon className="size-3.5" aria-hidden /><span className={connection ? 'max-[26rem]:sr-only' : undefined}>{label}</span>
     </Badge>
   )
 }

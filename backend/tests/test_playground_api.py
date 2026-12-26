@@ -55,6 +55,7 @@ def test_metadata_only_inspection(console, db_session, caplog):
     assert client.get("/api/v1/overview").json()["total_requests"] == 0
     page = client.get("/api/v1/requests?source=playground").json()
     assert page["items"][0]["request_id"] == result["request_id"]
+    assert page["items"][0]["request_number"] == result["request_number"] == event.request_number == 1
     rows = db_session.scalars(select(DetectionFinding).where(DetectionFinding.event_id == event.id))
     stored = str(vars(event)) + str([vars(row) for row in rows])
     assert EMAIL not in response.text + stored + caplog.text

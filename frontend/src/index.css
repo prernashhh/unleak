@@ -1,42 +1,47 @@
 @import "tailwindcss";
 
 @theme {
+  /* Brand colors are identical in both themes. Pair lime, orange and blue with dark-ink. */
   --color-electric-lime: #C8F54A;
   --color-dark-ink: #242B24;
   --color-forest: #19392F;
-  --color-muted: #526157;
-  --color-line: #D6DCD1;
   --color-safety-orange: #FF794A;
-  --color-chalk: #F6F7ED;
   --color-ice-blue: #B9D9FF;
   --color-white: #FFFFFF;
+
+  /* Theme colors: light, dark. */
+  --color-canvas: light-dark(#F4F5F6, #131416);
+  --color-surface: light-dark(#FFFFFF, #1C1E20);
+  --color-subtle: light-dark(#ECEEF0, #27292C);
+  --color-ink: light-dark(#242B24, #F1F2F3);
+  --color-muted: light-dark(#53595F, #ACB1B7);
+  --color-line: light-dark(#D9DCE0, #383B40);
+  --color-control: light-dark(#80868D, #747A82);
+  --color-accent: light-dark(#19392F, #C8F54A);
+  --color-primary: light-dark(#19392F, #C8F54A);
+  --color-on-primary: light-dark(#FFFFFF, #242B24);
 
   --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-:root {
-  --background: #F6F7ED;
-  --foreground: #242B24;
-  --card: #FFFFFF;
-  --card-foreground: #242B24;
-  --primary: #C8F54A;
-  --primary-foreground: #242B24;
-  --secondary: #B9D9FF;
-  --secondary-foreground: #242B24;
-  --destructive: #FF794A;
-  --destructive-foreground: #242B24;
-  --border: #242B24;
-}
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 @layer base {
   html,
   body {
-    background-color: var(--background);
-    color: var(--foreground);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Keep scrolled and focused content clear of the sticky header. */
+  @media (min-width: 40rem) {
+    html { scroll-padding-top: 9rem; }
   }
 
   h1,
@@ -47,9 +52,16 @@
     letter-spacing: -0.035em;
   }
 
+  /* A canvas-colored halo separates the ring from lime, forest and dark surfaces. */
   :focus-visible {
-    outline: 3px solid currentColor;
-    outline-offset: 4px;
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 6px var(--color-canvas);
+  }
+
+  .theme-transition,
+  .theme-transition * {
+    transition: background-color 200ms, border-color 200ms, color 200ms;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -66,12 +78,12 @@
 
 @layer components {
   .shell {
-    width: min(92%, 72rem);
+    width: min(100% - clamp(2rem, 6vw, 7rem), 104rem);
     margin-inline: auto;
   }
 
   .surface {
-    @apply rounded-3xl border border-line bg-white;
+    @apply rounded-3xl border border-line bg-surface;
   }
 
   .glove {
@@ -83,6 +95,94 @@
       animation: wave 620ms ease-in-out;
     }
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .guardian-nod .glove {
+      animation: wave 620ms ease-in-out;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .demo-packet {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--color-accent);
+    border-radius: 50%;
+    background: var(--color-electric-lime);
+    transform: translate(-50%, -50%);
+    animation: packet-down 270ms linear both;
+  }
+
+  @media (min-width: 40rem) {
+    .demo-packet { animation-name: packet-across; }
+  }
+
+  .demo-scan {
+    position: absolute;
+    width: 100%;
+    height: 2px;
+    background: var(--color-dark-ink);
+    animation: sweep 300ms ease-in-out both;
+  }
+
+  .demo-reveal { animation: activate 250ms ease-out backwards; }
+  .demo-label { animation: reveal 200ms ease-out backwards; }
+  .guardian-nod { animation: nod 450ms ease-out; }
+  .guardian-alert { animation: alert-tilt 420ms ease-out; }
+
+  .checkpoint-step {
+    animation: checkpoint-step 240ms ease-out backwards;
+  }
+}
+
+/* Entrances use "backwards" fill so nothing keeps a transform once finished. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter { animation: rise 260ms ease-out backwards; }
+  /* Set --i on each item to stagger a list. */
+  .item-enter { animation: reveal 240ms ease-out backwards; animation-delay: calc(var(--i, 0) * 35ms); }
+  .swap-in { animation: swap 260ms ease-out backwards; }
+
+  dialog[open] { animation: pop 200ms ease-out backwards; }
+  dialog[open].drawer { animation: slide-in 260ms cubic-bezier(.2, .8, .2, 1) backwards; }
+  dialog[open]::backdrop { animation: reveal 200ms ease-out backwards; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes slide-in { from { transform: translateX(100%); } }
+@keyframes swap { from { opacity: 0; transform: rotate(-60deg) scale(.6); } }
+
+@keyframes packet-across {
+  from { left: 0; opacity: 0; }
+  25%, 75% { opacity: 1; }
+  to { left: 100%; opacity: 0; }
+}
+
+@keyframes packet-down {
+  from { top: 0; opacity: 0; }
+  30%, 70% { opacity: 1; }
+  to { top: 100%; opacity: 0; }
+}
+
+@keyframes sweep {
+  from { transform: translateY(-24px); }
+  to { transform: translateY(24px); }
+}
+
+@keyframes activate {
+  from { background-color: var(--color-surface); }
+  55% { transform: scale(1.08); }
+}
+
+@keyframes reveal { from { opacity: 0; } }
+@keyframes nod { 45% { transform: translateY(4px) rotate(4deg); } }
+@keyframes alert-tilt { 45% { transform: translateY(-3px) rotate(-6deg); } }
+
+@keyframes checkpoint-step {
+  from { opacity: 0; transform: scale(.8); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 @keyframes wave {

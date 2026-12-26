@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_local_console_workspace
@@ -15,6 +16,7 @@ from app.api.errors import GatewayError
 from app.audit.queries import StageTiming
 from app.audit.schemas import AuditFindingRecord, SecurityEventRecord
 from app.audit.service import commit_audit, record_security_event, select_primary_policy_id, summarize_findings
+from app.db.models import SecurityEvent
 from app.db.session import get_db_session
 from app.detection.schemas import DetectionInput
 from app.gateway.protection import AuditTrace, PolicyBlockedError, inspect_request
@@ -31,6 +33,7 @@ class PlaygroundInput(Contract):
 
 class InspectionResult(BaseModel):
     request_id: UUID
+    request_number: int = Field(gt=0)
     source: Literal["playground"] = "playground"
     decision: Action
     reason_codes: tuple[ReasonCode, ...]
@@ -109,6 +112,11 @@ async def inspect(
             findings=findings,
         )
         await run_in_threadpool(record_security_event, session, event)
+        number = await run_in_threadpool(session.scalar, select(SecurityEvent.request_number).where(
+            SecurityEvent.workspace_id == workspace_id, SecurityEvent.id == event.request_id,
+        ))
+        if number is None:
+            raise _audit_unavailable_error()
         await run_in_threadpool(commit_audit, session)
     except Exception:
         raise _audit_unavailable_error() from None
@@ -116,7 +124,8 @@ async def inspect(
         raise error
     response.headers["Cache-Control"] = "no-store"
     return InspectionResult(
-        request_id=event.request_id, decision=decision.action, reason_codes=decision.reason_codes,
+        request_id=event.request_id, request_number=number,
+        decision=decision.action, reason_codes=decision.reason_codes,
         matched_policy_ids=decision.matched_policy_ids, findings=findings,
         stage_timings=trace.stages, sanitized_output=output,
     )
