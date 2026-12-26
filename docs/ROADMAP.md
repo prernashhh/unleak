@@ -121,8 +121,11 @@
   - Chrome verified the live default workspace and a separate Docker backend with isolated PostgreSQL and mock forwarding. Overview matched four completed gateway requests, two interventions, one of each decision and 1,180.5 ms average latency. Requests, detail navigation, Policies and Playground succeeded. Playground did not affect totals.
   - Linux Docker backend passed 424 tests including 12 new bridge regressions. Frontend lint and production build passed. External forwarding remained disabled.
 - [ ] Make the five-stage checkpoint guide interactive.
-- [ ] Build **Requests** page (filters + progressive-disclosure detail drawer)
-- [ ] Build **Policies** page (rule configuration, toggles, injection threshold slider)
+- [x] Phase 6C: Requests inspector with server-side pagination, decision, finding category, source and inclusive local date filters. Overview and list links open a metadata-only panel with recorded findings, matched policy IDs, allowlisted reason codes and actual stage timings. The Requests API now distinguishes incomplete reservations from terminal errors explicitly, replacing the Phase 6B fallback.
+  - Linux Docker backend passed 427 tests. Frontend lint and production build passed. Live Chrome verification used 12 synthetic records in isolated PostgreSQL and covered two pages, combined filters, empty results, detail navigation, page restoration and responsive layouts from 320 to 1366 px. External forwarding remained disabled.
+- [x] Phase 6D: Policies page with server-confirmed CRUD, enable and disable controls, category-specific actions, priority, response inspection and an injection threshold slider with numeric input.
+  - Frontend lint and production build passed. Live Chrome checks against isolated PostgreSQL covered CRUD, cancellation, validation, duplicate names, protected policy conflicts and layouts from 320 to 1366 px. Both workspace configurations matched their initial snapshots. External forwarding stayed disabled.
+  - Verified the README walkthrough with `node scripts/check-policies.mjs` against the local Playground API. Four synthetic examples demonstrated allow, redact, block and overlapping rules.
 - [ ] Build **Playground** page (synthetic presets + interactive 5-stage checkpoint animation & masked output)
 - **Acceptance Criteria**: All 4 routes render cleanly with zero console errors; Vitest component tests pass; WCAG AA contrast checks pass on primary surfaces; interactive checkpoint visibly steps through all 5 stages and respects `prefers-reduced-motion`.
 

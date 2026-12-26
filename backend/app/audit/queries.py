@@ -1,7 +1,7 @@
 """Workspace-scoped read models for the local console."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
@@ -11,6 +11,13 @@ from sqlalchemy.orm import Session
 from app.audit.schemas import AuditDecision, AuditFindingRecord, AuditProviderType, AuditSource
 from app.audit.service import INCOMPLETE
 from app.db.models import DetectionFinding, SecurityEvent
+from app.policies.schemas import ReasonCode
+
+_REASONS = frozenset(get_args(ReasonCode)) | {
+    "invalid_request", "request_too_large", "unsupported_media_type", "policy_blocked",
+    "inspection_failed", "provider_timeout", "provider_error", "provider_unavailable",
+    "invalid_provider_response", "provider_rate_limited", INCOMPLETE,
+}
 
 
 class Overview(BaseModel):
@@ -25,7 +32,8 @@ class RequestFilters(BaseModel):
 
     page: int = Field(default=1, ge=1, le=2_147_483_647)
     page_size: int = Field(default=20, ge=1, le=100)
-    decision: AuditDecision | None = None
+    decision: AuditDecision | Literal["incomplete"] | None = None
+    category: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
     source: AuditSource | None = None
     start: AwareDatetime | None = None
     end: AwareDatetime | None = None
@@ -37,6 +45,7 @@ class RequestSummary(BaseModel):
     source: AuditSource
     provider_type: AuditProviderType
     decision: AuditDecision
+    incomplete: bool
     latency_ms: int
     status_code: int
 
@@ -59,6 +68,7 @@ class RequestDetail(RequestSummary):
     injection_score: float | None
     policy_id: UUID | None
     matched_policy_ids: list[UUID]
+    reason_codes: list[str]
     stage_timings: dict[str, StageTiming]
     findings: list[AuditFindingRecord]
 
@@ -86,8 +96,17 @@ def overview(session: Session, workspace_id: UUID) -> Overview:
 
 def list_requests(session: Session, workspace_id: UUID, filters: RequestFilters) -> RequestPage:
     conditions = [SecurityEvent.workspace_id == workspace_id]
-    if filters.decision:
+    if filters.decision == "incomplete":
+        conditions.append(SecurityEvent.failure_reason == INCOMPLETE)
+    elif filters.decision:
         conditions.append(SecurityEvent.decision == filters.decision)
+        conditions.append(SecurityEvent.failure_reason.is_distinct_from(INCOMPLETE))
+    if filters.category:
+        conditions.append(select(DetectionFinding.id).where(
+            DetectionFinding.workspace_id == workspace_id,
+            DetectionFinding.event_id == SecurityEvent.id,
+            DetectionFinding.category == filters.category,
+        ).exists())
     if filters.source:
         conditions.append(SecurityEvent.source == filters.source)
     if filters.start:
@@ -100,6 +119,7 @@ def list_requests(session: Session, workspace_id: UUID, filters: RequestFilters)
         select(
             SecurityEvent.id, SecurityEvent.created_at, SecurityEvent.source,
             SecurityEvent.provider_type, SecurityEvent.decision,
+            SecurityEvent.failure_reason.is_not_distinct_from(INCOMPLETE).label("incomplete"),
             SecurityEvent.latency_ms, SecurityEvent.status_code,
         )
         .where(*conditions)
@@ -144,12 +164,16 @@ def request_detail(session: Session, workspace_id: UUID, request_id: UUID) -> Re
         .where(DetectionFinding.workspace_id == workspace_id, DetectionFinding.event_id == request_id)
         .order_by(DetectionFinding.stage, DetectionFinding.category, DetectionFinding.id)
     )
+    stored = event.stage_timings.get("reason_codes")
+    codes = [*stored, event.failure_reason] if isinstance(stored, list) else [event.failure_reason]
     return RequestDetail(
         id=event.id,
         created_at=event.created_at,
         source=event.source,
         provider_type=event.provider_type,
         decision=event.decision,
+        incomplete=event.failure_reason == INCOMPLETE,
+        reason_codes=list(dict.fromkeys(c for c in codes if isinstance(c, str) and c in _REASONS)),
         latency_ms=event.latency_ms,
         status_code=event.status_code,
         prompt_char_count=event.prompt_char_count,

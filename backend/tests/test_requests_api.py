@@ -85,6 +85,7 @@ def test_inspector_projects_only_local_metadata(console, db_session):
     )
     key = record(
         db_session, local, "redact", matched_policy_ids=(policy,), findings=(finding,),
+        reason_codes=("pii_redact", "synthetic-marker"),
         stage_timings={"stages": {
             "validation": {"status": "ok", "duration_ms": 2, "extra": "synthetic-marker"},
             "provider": {"status": "synthetic-marker", "duration_ms": 3},
@@ -96,6 +97,7 @@ def test_inspector_projects_only_local_metadata(console, db_session):
     body = client.get(f"{REQUESTS}/{key}").json()
     assert body["findings"] == [finding.model_dump()]
     assert body["matched_policy_ids"] == [str(policy)]
+    assert body["reason_codes"] == ["pii_redact"]
     assert body["stage_timings"] == {"validation": {"status": "ok", "duration_ms": 2}}
     for path in (REQUESTS, f"{REQUESTS}/{key}", f"/api/v1/events/{key}"):
         response = client.get(path)
@@ -104,8 +106,41 @@ def test_inspector_projects_only_local_metadata(console, db_session):
             assert excluded not in response.text
 
 
+def test_category_filter_scopes_findings_before_pagination(console, db_session):
+    client, local, other = console
+    finding = AuditFindingRecord(
+        stage="request_pii", category="PERSON", severity="medium", action_taken="redacted",
+    )
+    pair = (finding, finding.model_copy(update={"stage": "response_inspection"}))
+    first = record(db_session, local, "redact", findings=pair)
+    record(db_session, local, "redact", findings=pair)
+    record(db_session, other, "redact", findings=pair)
+    record(db_session, local, "redact", source="playground", findings=pair)
+    unmatched = record(db_session, local, "redact")
+    db_session.add(DetectionFinding(event_id=unmatched, workspace_id=other, **finding.model_dump()))
+    db_session.flush()
+    page = client.get(REQUESTS, params=dict(
+        category="PERSON", decision="redact", source="gateway", page=2, page_size=1,
+    )).json()
+    assert page["total"] == 2
+    assert [row["request_id"] for row in page["items"]] == [str(first)]
+
+
+def test_incomplete_and_failed_are_distinct(console, db_session):
+    client, local, _ = console
+    for decision, code in (("incomplete", "audit_incomplete"), ("error", "inspection_failed")):
+        record(db_session, local, "error", failure_reason=code)
+    for decision, code in (("incomplete", "audit_incomplete"), ("error", "inspection_failed")):
+        page = client.get(REQUESTS, params={"decision": decision}).json()
+        assert page["total"] == 1
+        row, = page["items"]
+        detail = client.get(f"{REQUESTS}/{row['request_id']}").json()
+        assert row["incomplete"] == detail["incomplete"] == (decision == "incomplete")
+        assert detail["reason_codes"] == [code]
+
+
 @pytest.mark.parametrize("params", [
-    {"page": 0}, {"page_size": 101}, {"decision": "synthetic-marker"},
+    {"page": 0}, {"page_size": 101}, {"decision": "synthetic-marker"}, {"category": "synthetic-marker"},
     {"source": "synthetic-marker"}, {"workspace_id": "synthetic-marker"},
     {"start": "2026-01-01T00:00:00"}, {"start": "2026-01-02T00:00Z", "end": "2026-01-01T00:00Z"},
 ])

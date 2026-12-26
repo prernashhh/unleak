@@ -1,13 +1,6 @@
-import type { Inspection } from '@/api/overview'
+import { categoryLabels, type Inspection, type Summary } from '@/api/requests'
 import { Status } from '@/components/Status'
 import { Badge } from '@/components/ui/badge'
-
-const categoryLabels = new Map(Object.entries({
-  API_KEY: 'API key', AWS_ACCESS_KEY: 'AWS access key', GITHUB_TOKEN: 'GitHub token',
-  PRIVATE_KEY: 'Private key', BEARER_TOKEN: 'Bearer token', PASSWORD: 'Password',
-  PROMPT_INJECTION: 'Prompt injection', EMAIL_ADDRESS: 'Email', CREDIT_CARD: 'Credit card',
-  PERSON: 'Name', LOCATION: 'Location', PHONE_NUMBER: 'Phone number',
-}))
 
 export function DetectionCategories({ inspection }: { inspection: Inspection }) {
   if (!inspection.categories.length) {
@@ -24,8 +17,9 @@ export function DetectionCategories({ inspection }: { inspection: Inspection }) 
   )
 }
 
-export function Outcome({ inspection }: { inspection: Inspection }) {
-  if (inspection.uncertain) return <Badge variant="chalk">Failed or incomplete</Badge>
+export function Outcome({ inspection }: { inspection: Summary }) {
+  if (inspection.incomplete) return <Badge variant="chalk">Incomplete</Badge>
+  if (inspection.decision === 'error') return <Badge variant="orange">Failed</Badge>
   return <Status state={inspection.decision} />
 }
 

@@ -3,7 +3,8 @@ import { ArrowUpRight, Inbox, RefreshCw, ScanLine, ShieldCheck, Timer } from 'lu
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { ConsoleDenied, requestOptions, useActivity, useOverview } from '@/api/overview'
+import { useActivity, useOverview } from '@/api/overview'
+import { ConsoleDenied, requestOptions } from '@/api/requests'
 import { EmptyState, ErrorState, LoadingState } from '@/components/EmptyState'
 import { DetectionCategories, InspectionTime, Outcome } from '@/components/Inspection'
 import { Status } from '@/components/Status'
@@ -59,15 +60,15 @@ function ActivityRow({ id }: { id: string }) {
   const row = detail.data
   return (
     <li>
-      <Link to={`/requests/${id}`}
+      <Link to={`/requests/${id}`} state={{ fromOverview: true }}
         className="group grid grid-cols-[1fr_auto] items-center gap-3 rounded-xl px-4 py-4 text-sm transition-colors hover:bg-chalk focus-visible:-outline-offset-4 md:grid-cols-[10rem_10rem_1fr_auto_auto]">
         <span>
           <span className="block font-medium"><InspectionTime date={row.created_at} /></span>
-          <span className="text-xs text-muted">{row.provider_type === 'groq' ? 'Groq' : 'Mock'} · HTTP {row.status_code}</span>
+          <span className="text-xs text-muted">{row.provider_type === 'groq' ? 'Groq' : 'Mock'}{!row.incomplete && ` · HTTP ${row.status_code}`}</span>
         </span>
         <span className="justify-self-end md:justify-self-start"><Outcome inspection={row} /></span>
         <DetectionCategories inspection={row} />
-        <span className="justify-self-end tabular-nums">{row.uncertain ? '—' : row.latency_ms.toLocaleString() + ' ms'}</span>
+        <span className="justify-self-end tabular-nums">{row.incomplete ? '—' : row.latency_ms.toLocaleString() + ' ms'}</span>
         <ArrowUpRight aria-hidden className="hidden size-4 transition-transform group-hover:-translate-y-0.5 md:block" />
       </Link>
     </li>
@@ -80,7 +81,7 @@ export function OverviewDashboard() {
   const overview = useOverview()
   const activity = useActivity(days)
   const refresh = () => {
-    void cache.invalidateQueries({ queryKey: ['gateway-detail'] })
+    void cache.invalidateQueries({ queryKey: ['request-detail'] })
     void overview.refetch()
     void activity.refetch()
   }

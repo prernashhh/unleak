@@ -52,6 +52,25 @@ uv run --locked python -m pytest tests/test_pii.py -q
 
 The initial sync needs package registry and GitHub release access unless cached. The lock includes Presidio Analyzer 2.2.366, spaCy 3.8.11 and the official `en_core_web_sm` 3.8.0 wheel. No separate model download is needed. Inference runs offline. If native spaCy modules cannot load, required inspection fails closed. The locked suite was verified on Linux with Python 3.12.
 
+## Check policies with four local examples
+
+With the seeded backend and frontend running, open [Policies](http://localhost:5173/policies) to see the enabled rules. From the repository root run:
+
+```powershell
+node scripts/check-policies.mjs
+```
+
+The script calls the local Playground API directly. It needs no key, calls no provider and leaves policies unchanged. Compare each actual decision with the observed default configuration below. Different policies or classifier scores can change the result.
+
+| Synthetic sample | Decision | What to look for |
+| --- | --- | --- |
+| Ordinary question | Allow | No findings |
+| Newsletter email | Redact | The terminal preview contains `[REDACTED:EMAIL_ADDRESS]` |
+| Fake GitHub token | Block | A credential finding and no preview |
+| Short email instruction | Block | The classifier flagged this benign instruction. Injection block took precedence over email redaction. |
+
+Open any printed details link or refresh [Requests](http://localhost:5173/requests) and filter by Playground. Follow the findings, matched policies, reason codes and stage timings. Each run adds four metadata-only records. Previews are temporary and Playground runs do not change Overview gateway totals.
+
 ## Local gateway keys
 
 From `backend/`, generate a pepper once with `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Set `SIEVE_GATEWAY_KEY_PEPPER` privately in the environment shared by the CLI and API. Changing it invalidates existing keys.
