@@ -33,19 +33,70 @@ _REFERENCE = re.compile(r"(?i:\b(?:order|invoice|ticket|tracking|reference|build
                         r"(?:[ \t]{1,8}(?:id|number|no\.?))?[ \t:#=]{1,12})$")
 _FIELD = re.compile(r"(?i:email|phone|mobile|address|password|contact|name|fax|tel)")
 
+# Match a complete product name and its immediate technical role. Never remove
+# part of a larger name, or infer that a whole message is safe from one keyword.
+_PRODUCT_USAGE = {
+    "Docker": re.compile(r" (?:images?|containers?|volumes?|daemon)\b"),
+    "Redis": re.compile(r" (?:cache|cluster|server|instance)\b"),
+    "PostgreSQL": re.compile(r" (?:database|queries|server|schema)\b"),
+    "Java": re.compile(r" (?:bytecode|compiler|runtime|code|developer)\b"),
+    "Kafka": re.compile(r" (?:brokers?|topics?|partitions?|consumer)\b"),
+    "API Gateway": re.compile(r" (?:endpoints?|routes?|forwards HTTP requests)\b"),
+    "Jenkins": re.compile(r" (?:pipelines?|agent|plugins?)\b"),
+}
+_PRODUCT_PREFIX = re.compile(r"(?:^|\b(?:a|an|the|configure|install|deploy|restart|update) )\Z", re.I)
+_STACK_ANCHORS = {"React", "FastAPI", "Python", "Kubernetes", "Terraform", "RabbitMQ"}
+_STACK_ITEMS = _STACK_ANCHORS | _PRODUCT_USAGE.keys() | {"Go", "Rust", "Kotlin"}
+_IDENTITY = re.compile(
+    r"\b(?:my (?:alias|nickname|name) is|contact|notify|ask|consult|tell|call) "
+    r"(API Gateway|[a-z]{2,32})(?=[.!?,;]|$| (?:about|to|for|at|before|after)\b)",
+    re.I,
+)
+_JAVA_PLACE = re.compile(r"\b(?:lives? in|travel to|moved to|location:) (Java)\b", re.I)
+
+
+def _stack_list(text):
+    """Only standalone enumerations with independent technology evidence."""
+    if len(text) > 240:
+        return False
+    body = text.removeprefix("Use ").removeprefix("Our stack: ")
+    items = set(re.split(r", (?:and )?| and ", body.removesuffix(".").removesuffix(" for messaging")))
+    if not items <= _STACK_ITEMS or len(items) < 2:
+        return False
+    anchors = len(items & _STACK_ANCHORS)
+    return anchors >= 2 or (anchors == 1 and body != text)
+
+
+def _technical_span(text, start, end, stack):
+    usage = _PRODUCT_USAGE.get(text[start:end])
+    if usage is None:
+        return False
+    return stack or (usage.match(text, end) is not None
+                     and _PRODUCT_PREFIX.search(text, max(0, start - 16), start) is not None)
+
 
 def _contextual_spans(text, results, model):
     """Retain overlapping evidence but avoid duplicate or conflicting exact spans."""
     spans = {}
+    stack = _stack_list(text)
     for result in results:
         start, end = result.start, result.end
         category = result.entity_type
+        if category in ("PERSON", "LOCATION") and _technical_span(text, start, end, stack):
+            continue
         if category == "PERSON" and _FIELD.fullmatch(text, start, end):
             continue
         if (category == "PHONE_NUMBER" and text[start:end].isdigit()
                 and _REFERENCE.search(text, max(0, start - 48), start)):
             continue
         spans[start, end, category] = result.score
+
+    for pattern, category, other in ((_IDENTITY, "PERSON", "LOCATION"), (_JAVA_PLACE, "LOCATION", "PERSON")):
+        for match in pattern.finditer(text):
+            start, end = match.span(1)
+            if text[start:end] in _PRODUCT_USAGE:
+                spans.pop((start, end, other), None)
+                spans.setdefault((start, end, category), 0.65)
 
     for match in _CONTACT.finditer(text):
         start, end = match.span(1)

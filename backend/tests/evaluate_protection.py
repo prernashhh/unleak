@@ -75,9 +75,15 @@ def benchmark(cases):
 
 
 if __name__ == "__main__":
+    from tests.pii_context_dev import DEV
+    from tests.pii_context_holdout import HOLDOUT as CONTEXT_HOLDOUT
     from tests.protection_holdout import HOLDOUT
 
     print("Original")
     benchmark(CASES)
     print("Held out")
     benchmark(HOLDOUT)
+    print("Technical context development")
+    benchmark(DEV)
+    print("Technical context held out")
+    benchmark(CONTEXT_HOLDOUT)

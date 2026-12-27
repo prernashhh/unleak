@@ -1,4 +1,37 @@
-# Phase 3F local evaluation
+# Local detection evaluation
+
+## Phase 7B.2 technical context
+
+Run `python -m tests.evaluate_protection` from `backend/` in the locked Linux environment. For Docker with an existing development image, the following command runs without database access, server secrets or external networking.
+
+```powershell
+docker run --rm --network none -v "${PWD}/backend:/workspace:ro" sieve-backend:latest python -m tests.evaluate_protection
+```
+
+`backend/tests/pii_context_dev.py` and `backend/tests/pii_context_holdout.py` each contain 40 distinct synthetic English messages. Both splits were written before changing the detector. Development covered technical prose, ambiguous personal aliases and places, unambiguous PII and mixed messages. The separate evaluation used different sentences with intentionally shared vocabulary. Its results were inspected only after fixing the rules. Use fresh independent cases for future tuning.
+
+Presidio assigns the same default 0.85 score to many real names and technical terms. A higher global threshold cannot separate them. For Docker, Redis, PostgreSQL, Java, Kafka, API Gateway and Jenkins, a product name alone never suppresses a finding. The exact span needs a matching technical role and local prefix, or a short standalone technology list with supporting terms. Personal cues can supply a missing label or correct the category. Only person and location findings are changed. The fallback score of 0.65 for contextual evidence is heuristic.
+
+### Paired offline results
+
+The pre-change and final context functions used the same cached English model and exact-span scorer. A wrong category or boundary counts as both FP and FN. PII rows exclude credentials. Combined rows include two credential spans per split.
+
+| Split and scope | TP | FP | FN | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development PII | 21 → 25 | 21 → 0 | 4 → 0 | 50.0 → 100% | 84.0 → 100% | 62.7 → 100% |
+| Held-out PII | 20 → 24 | 27 → 14 | 7 → 3 | 42.6 → 63.2% | 74.1 → 88.9% | 54.1 → 73.8% |
+| Development combined | 23 → 27 | 21 → 0 | 4 → 0 | 52.3 → 100% | 85.2 → 100% | 64.8 → 100% |
+| Held-out combined | 22 → 26 | 27 → 14 | 7 → 3 | 44.9 → 65.0% | 75.9 → 89.7% | 56.4 → 75.4% |
+
+Warm credential and PII inspection, five repetitions per message, measured in milliseconds. Development median/p95 changed from 11.19/26.67 to 9.30/21.73. Held-out median/p95 changed from 11.71/25.39 to 9.21/28.77. The held-out tail increased. Host load and a single paired run limit timing conclusions. These timings exclude injection, providers and audit writes.
+
+The acceptance check compared exact sensitive spans before and after across all 170 messages, including both older sets. No prior true positive was lost and all non-person/non-location predictions were unchanged. The original 41/41 and earlier held-out 25/30 matches were preserved. The new tests check redaction by position because the historical `removed` column checks disappearance of a string everywhere, which undercounts correct redactions when the same word is also a technical term.
+
+Remaining held-out person errors were a widened span (21), an undetected name (27) and a location label for a person (37). A category or boundary error can still mask the name, but case 27 can leak it. False positives include unrecognized list formats and overextended NER spans. Context can be misleading and personal names can resemble software terms. These fixtures do not establish production coverage.
+
+The held-out regression test also checks that cases 21 and 37 still mask the full name despite their scoring errors. Losing that masking fails the test even if the exact-match recall stays unchanged.
+
+## Phase 3F local evaluation
 
 Run from the repository root after building the Linux backend image.
 
