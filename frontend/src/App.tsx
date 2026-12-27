@@ -13,6 +13,8 @@ import { RequestsPage } from '@/pages/RequestsPage'
 import { CreateAccountPage } from '@/pages/CreateAccountPage'
 import { SignInPage } from '@/pages/SignInPage'
 import { VerifyEmailPage } from '@/pages/VerifyEmailPage'
+import { LandingPage, PublicQuickstart } from '@/pages/LandingPage'
+import { PublicDemoPage } from '@/pages/PublicDemoPage'
 
 function Workspace({ member }: { member: Member | null }) {
   const [cache] = useState(() => new QueryClient({
@@ -60,8 +62,12 @@ export function App() {
     <QueryClientProvider client={sessionClient}>
       <BrowserRouter>
         <Routes>
+          <Route path="/welcome" element={<LandingPage />} />
+          <Route path="/demo" element={<PublicDemoPage />} />
+          {googleMode && <Route path="/" element={<LandingPage />} />}
+          {googleMode && <Route path="/quickstart" element={<PublicQuickstart />} />}
           <Route element={<ProtectedConsole />}>
-            <Route index element={<OverviewPage />} />
+            {!googleMode && <Route index element={<OverviewPage />} />}
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/create-account" element={<CreateAccountPage />} />
@@ -70,9 +76,9 @@ export function App() {
             <Route path="/requests/:requestId" element={<RequestsPage />} />
             <Route path="/policies" element={<PoliciesPage />} />
             <Route path="/playground" element={<PlaygroundPage />} />
-            <Route path="/quickstart" element={<QuickstartPage />} />
+            {!googleMode && <Route path="/quickstart" element={<QuickstartPage />} />}
             <Route path="/api-keys" element={<ApiKeysPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<Navigate to={googleMode ? '/overview' : '/'} replace />} />
           </Route>
         </Routes>
       </BrowserRouter>

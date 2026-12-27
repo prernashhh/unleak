@@ -54,7 +54,7 @@ export function GuardianMascot() {
           <rect x="146" y="72" width="170" height="119" rx="49" />
           <rect x="158" y="88" width="144" height="86" rx="38" fill="#192f29" />
           <path d="M173 117q6-15 25-17h25" stroke="#537266" strokeWidth="5" fill="none" />
-          <g fill="#C8F54A" stroke="none">
+          <g className="guardian-eyes" fill="#C8F54A" stroke="none">
             <rect x="193" y="114" width="18" height="32" rx="9" />
             <rect x="248" y="114" width="18" height="32" rx="9" />
           </g>

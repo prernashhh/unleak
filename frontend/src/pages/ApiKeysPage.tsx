@@ -185,5 +185,5 @@ function OwnerKeys({ workspace }: { workspace: string }) {
 
 export function ApiKeysPage() {
   const member = useMember()
-  return member?.role === 'owner' ? <OwnerKeys workspace={member.workspace_name} /> : <Navigate to="/" replace />
+  return member?.role === 'owner' ? <OwnerKeys workspace={member.workspace_name} /> : <Navigate to={member ? '/overview' : '/'} replace />
 }

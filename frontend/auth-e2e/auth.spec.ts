@@ -11,6 +11,18 @@ test.beforeEach(async ({ page, context }) => {
   })
 })
 
+if (process.env.UNLEAK_TEST_UNTRUSTED === '1') {
+  test('untrusted API cannot receive a verification link or password', async ({ page }) => {
+    const calls: string[] = []
+    page.on('request', r => { if (r.url().includes('/api/')) calls.push(r.method()) })
+    await page.goto('/verify-email#token=' + 'a'.repeat(43))
+    await expect(page).toHaveURL(origin + '/verify-email')
+    await expect(page.getByRole('alert')).toContainText('Verification unavailable')
+    await expect(page.locator('input')).toHaveCount(0)
+    expect(calls).toEqual([])
+  })
+}
+
 test('protected page, Google form, callback, CSRF, workspace change and logout', async ({ page, context }) => {
   const csrf = 'a'.repeat(64)
   let workspace = 'Alpha'
@@ -135,6 +147,36 @@ test('API keys adapt to narrow screens, expiry and role restrictions', async ({ 
   await page.reload()
   await expect(page).toHaveURL(/\/overview$/)
   expect(reads).toBe(1)
+})
+
+test('Overview distinguishes Groq replies, local blocks and upstream failures', async ({ page }) => {
+  const items = ['redact', 'block', 'error'].map((decision, i) => ({
+    request_id: '00000000-0000-4000-8000-00000000000' + i, request_number: i + 1,
+    created_at: new Date().toISOString(), source: 'gateway', provider_type: 'groq',
+    decision, incomplete: false, latency_ms: 5, status_code: [200, 403, 429][i],
+    stage_timings: i === 1 ? {} : { provider: { status: i ? 'error' : 'ok', duration_ms: 2 } },
+    findings: [], reason_codes: [], matched_policy_ids: [],
+  }))
+  await page.route(api + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/session')) return route.fulfill({ json: {
+      user_id: 'one', workspace_id: 'two', workspace_name: 'Example', role: 'owner',
+      email: 'owner@example.test', csrf_token: 'a'.repeat(64),
+      idle_expires_at: new Date(Date.now() + 1800000), absolute_expires_at: new Date(Date.now() + 43200000),
+    } })
+    if (path.endsWith('/overview')) return route.fulfill({ json: {
+      total_requests: 3, allowed_requests: 0, redacted_requests: 1, blocked_requests: 1,
+      completed_requests: 1, incomplete_requests: 2, failed_requests: 1,
+      groq_replies: 1, average_latency_ms: 5,
+    } })
+    return route.fulfill({ json: items.find(row => path.endsWith(row.request_id)) ?? { items, total: 3 } })
+  })
+  await page.goto('/overview')
+  await expect(page.getByText('Groq replies received · 1')).toBeVisible()
+  await expect(page.getByText('Completed (allowed or redacted) · 1 · Incomplete · 2')).toBeVisible()
+  await expect(page.getByText('Groq replied · HTTP 200')).toBeVisible()
+  await expect(page.getByText('Not sent to Groq · HTTP 403')).toBeVisible()
+  await expect(page.getByText('Groq call failed · HTTP 429')).toBeVisible()
 })
 
 test('failed bootstrap, retry, cancellation and mobile theme', async ({ page }) => {

@@ -20,15 +20,21 @@ export function CreateAccountPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
+  const [mismatch, setMismatch] = useState(false)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
     const fields = new FormData(event.currentTarget)
     const password = String(fields.get('password'))
-    if (password !== fields.get('confirm')) return setError('The passwords do not match.')
-    setPending(true)
     setError('')
+    if (password !== fields.get('confirm')) {
+      setMismatch(true)
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="confirm"]')?.focus()
+      return
+    }
+    setMismatch(false)
+    setPending(true)
     try {
       const result = await authRequest('register', { email: String(fields.get('email')), password })
       if (result.status === 202) setSent(true)
@@ -59,13 +65,15 @@ export function CreateAccountPage() {
       {trustedApi && <>
         <p className="border-l-4 border-safety-orange pl-3 text-sm">Password recovery is not supported. If you forget
           this password, you cannot get back into the account. Save it in a password manager.</p>
-        <form method="post" onSubmit={submit} className="space-y-4 text-sm">
+        <form method="post" onSubmit={submit} aria-busy={pending}
+          onInput={() => setMismatch(false)} className="space-y-4 text-sm">
           <label className="block font-semibold">Email
             <input className={inputClass} name="email" type="email" autoComplete="username" maxLength={320} required />
           </label>
           <PasswordInput label="Password" autoComplete="new-password" minLength={15}
             help="Use at least 15 characters. Choose a unique password for Unleak." />
-          <PasswordInput label="Confirm password" name="confirm" autoComplete="new-password" />
+          <PasswordInput label="Confirm password" name="confirm" autoComplete="new-password"
+            error={mismatch ? 'The passwords do not match.' : undefined} />
           {error && <p role="alert">{error}</p>}
           <Button type="submit" variant="primary" className="w-full" disabled={pending}>
             {pending ? 'Please wait…' : 'Create account'}

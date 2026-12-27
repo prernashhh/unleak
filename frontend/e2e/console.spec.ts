@@ -85,6 +85,15 @@ async function audit(page: Page) {
   expect.soft(issues).toEqual({ contrastChecked: true, violations: [] })
 }
 
+test('local landing preview keeps Overview available without Google', async ({ page }) => {
+  await page.goto('/welcome')
+  await expect(page.getByText('Google sign-in unavailable')).toBeVisible()
+  await page.getByRole('link', { name: 'Overview' }).click()
+  await expect(page).toHaveURL(/\/overview$/)
+  await expect(page.locator('nav a[aria-current="page"]')).toHaveText('Overview')
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeAttached()
+})
+
 test('onboarding, keyboard focus, Overview demo and gateway activity', async ({ page }) => {
   await page.goto('/')
   const guide = page.getByRole('dialog')
@@ -426,7 +435,7 @@ test('theme follows the system until a choice is saved, then persists', async ({
 test('local account link explains Google setup without redirecting home', async ({ page }) => {
   await page.goto('/')
   await button(page, 'Dismiss guide').click()
-  await page.getByRole('link', { name: 'Sign in / Sign up' }).click()
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/sign-in$/)
   await expect(page.getByText(/This console is in local mode/)).toBeVisible()
   await page.reload()

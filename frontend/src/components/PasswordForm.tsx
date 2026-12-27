@@ -6,12 +6,13 @@ import { Button } from '@/components/ui/button'
 
 export const inputClass = 'mt-1.5 min-h-11 w-full rounded-xl border border-control bg-canvas px-3 text-base font-normal text-ink'
 
-export function PasswordInput({ label, name = 'password', autoComplete, minLength, help }: {
+export function PasswordInput({ label, name = 'password', autoComplete, minLength, help, error }: {
   label: string
   name?: string
   autoComplete: 'current-password' | 'new-password'
   minLength?: number
   help?: ReactNode
+  error?: string
 }) {
   const [visible, setVisible] = useState(false)
   return (
@@ -20,12 +21,14 @@ export function PasswordInput({ label, name = 'password', autoComplete, minLengt
       <div className="relative">
         <input className={inputClass + ' pr-12'} name={name} id={'unleak-' + name}
           autoComplete={autoComplete} type={visible ? 'text' : 'password'}
-          minLength={minLength} maxLength={256} required aria-describedby={help ? name + '-help' : undefined} />
+          minLength={minLength} maxLength={256} required aria-invalid={error ? true : undefined}
+          aria-describedby={error ? name + '-error' : help ? name + '-help' : undefined} />
         <button type="button" aria-label={(visible ? 'Hide ' : 'Show ') + label.toLowerCase()}
           className="absolute right-0 bottom-0 grid size-11 cursor-pointer place-items-center rounded-xl"
           onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button>
       </div>
       {help && <p id={name + '-help'} className="mt-2 text-xs text-muted">{help}</p>}
+      {error && <p id={name + '-error'} role="alert">{error}</p>}
     </div>
   )
 }
@@ -57,7 +60,7 @@ export function PasswordForm() {
   }
 
   return (
-    <form method="post" onSubmit={submit} className="space-y-4 text-sm">
+    <form method="post" onSubmit={submit} aria-busy={pending} className="space-y-4 text-sm">
       <label className="block font-semibold">Email
         <input className={inputClass} name="email" type="email" autoComplete="username" maxLength={320} required />
       </label>

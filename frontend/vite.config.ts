@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, path.resolve(import.meta.dirname, '..'), [
+  const site = mode === 'site'
+  const env = site ? {} : loadEnv(mode, path.resolve(import.meta.dirname, '..'), [
     'SIEVE_CONSOLE_AUTH', 'SIEVE_PASSWORD_AUTH_ENABLED',
   ])
   return {
@@ -15,7 +16,8 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_PASSWORD_AUTH': JSON.stringify(env.SIEVE_PASSWORD_AUTH_ENABLED === 'true'),
     },
     plugins: [react(), tailwindcss()],
-    envDir: '..',
+    envDir: site ? false : '..',
+    build: site ? { outDir: 'dist-site', rollupOptions: { input: 'site.html' } } : {},
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, './src'),

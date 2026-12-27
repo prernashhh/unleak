@@ -71,12 +71,12 @@ export function AppLayout() {
       </a>
       <header className="sticky top-0 z-20 border-b border-line bg-canvas/90 backdrop-blur max-sm:static">
         <div className="shell flex flex-wrap items-center justify-between gap-y-3 py-3.5 lg:py-5">
-          <Link to="/" className="flex items-center gap-2 font-display text-[1.8rem] font-bold tracking-[-0.055em]">
+          <Link to={googleMode ? '/overview' : '/'} className="flex items-center gap-2 font-display text-[1.8rem] font-bold tracking-[-0.055em]">
             <img src="/favicon.svg" alt="" width="36" height="38" /> Unleak
           </Link>
           <nav aria-label="Primary" className="order-last grid w-full grid-cols-5 sm:gap-1 xl:order-none xl:flex xl:w-auto">
             {navigation.map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} end={to === '/'}
+              <NavLink key={to} to={to === '/' && section === 'overview' ? '/overview' : to} end={to === '/'}
                 className={({ isActive }) => cn(
                   'group flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl py-2 text-[0.625rem] font-semibold transition active:scale-95 min-[370px]:text-xs sm:flex-row sm:gap-2 sm:rounded-full sm:text-sm xl:px-3',
                   isActive ? 'bg-electric-lime text-dark-ink' : 'text-muted hover:bg-ink/10 hover:text-ink',
@@ -87,7 +87,7 @@ export function AppLayout() {
           </nav>
           <div className="flex items-center gap-1">
             <ThemeToggle />
-            {member ? <Account member={member} /> : <ButtonLink to="/sign-in" variant="lime" size="sm">Sign in / Sign up</ButtonLink>}
+            {member ? <Account member={member} /> : <ButtonLink to="/sign-in" variant="lime" size="sm">Sign in</ButtonLink>}
           </div>
         </div>
       </header>

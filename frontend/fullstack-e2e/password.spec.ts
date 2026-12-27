@@ -35,6 +35,18 @@ async function createAccount(page: Page, address = email) {
 }
 
 test('register, verify, sign in, use the console and sign out', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/create-account')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  const confirmation = page.getByLabel('Confirm password', { exact: true })
+  await confirmation.fill('different synthetic password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(confirmation).toBeFocused()
+  await expect(confirmation).toHaveAccessibleDescription('The passwords do not match.')
+  await confirmation.fill(password)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.setViewportSize({ width: 1280, height: 800 })
   await createAccount(page)
 
   await signIn(page)
@@ -53,6 +65,15 @@ test('register, verify, sign in, use the console and sign out', async ({ page })
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Verify email' }).click()
   await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible()
+
+  await page.goto(link)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+  await expect(page).toHaveURL('http://localhost:5173/verify-email')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  const replay = page.waitForResponse(r => r.url().endsWith('/auth/verify-email') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  expect((await replay).status()).toBe(400)
+  await expect(page.getByRole('alert')).toContainText('Could not verify')
 
   await signIn(page)
   await expect(page).toHaveURL(/\/overview$/)
@@ -83,13 +104,45 @@ test('repeat sign-up looks the same and creates nothing', async ({ page }) => {
   expect(message.text).not.toContain('#token=')
 })
 
-test('Google sign-in still starts the OAuth redirect', async ({ page }) => {
+test('Google callback establishes a session and cannot be replayed after logout', async ({ page }) => {
   await page.goto('/sign-in')
   const start = page.waitForResponse(r => r.url() === 'http://localhost:8000/api/v1/auth/google/start')
   const google = page.waitForRequest(r => r.url().startsWith('https://accounts.google.com/o/oauth2/v2/auth'))
   await page.getByRole('button', { name: 'Sign in with Google' }).click()
   expect((await start).status()).toBe(303)
-  await google
+  const params = new URL((await google).url()).searchParams
+  const callback = new URL('http://localhost:8000/api/v1/auth/google/callback')
+  callback.searchParams.set('state', params.get('state')!)
+  callback.searchParams.set('code', params.get('nonce')!)
+  // The Google host is mapped to a closed loopback port. Resume in the same cookie jar.
+  const consolePage = await page.context().newPage()
+  await consolePage.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await consolePage.route('https://**', route => route.abort())
+  await consolePage.goto(callback.href)
+  await consolePage.getByRole('button', { name: 'Account', exact: true }).click()
+  await expect(consolePage.getByText('google@example.test')).toBeVisible()
+  // Another tab shares a valid member cookie. Demo inspection must not read the session.
+  const demo = await page.context().newPage()
+  const apiCalls: string[] = []
+  await demo.route('**/*', route => {
+    const origin = new URL(route.request().url()).origin
+    if (origin === 'http://localhost:5173') return route.continue()
+    if (origin === 'http://localhost:8000') apiCalls.push(route.request().method())
+    return route.abort()
+  })
+  await demo.goto('/demo')
+  await demo.getByRole('button', { name: 'Personal data' }).click()
+  await demo.getByRole('button', { name: 'Run inspection' }).click()
+  await expect(demo.getByText('Redact', { exact: true })).toBeVisible()
+  await expect(demo.locator('body')).not.toContainText('google@example.test')
+  expect(apiCalls).toEqual([])
+  await demo.close()
+  await consolePage.getByRole('button', { name: 'Sign out' }).click()
+  await expect(consolePage).toHaveURL(/\/sign-in$/)
+  await consolePage.goto(callback.href)
+  await expect(consolePage.getByRole('heading', { name: 'Sign in to Unleak' })).toBeVisible()
+  await consolePage.goto('/overview')
+  await expect(consolePage).toHaveURL(/\/sign-in$/)
 })
 
 test('owner issues a one-time key, calls the mock gateway and revokes access', async ({ page }) => {

@@ -3,34 +3,36 @@ import { count, read, summary, type RequestPage } from './requests'
 
 interface Overview {
   total_requests: number
+  completed_requests: number
+  incomplete_requests: number
+  failed_requests: number
+  allowed_requests: number
+  groq_replies: number
   redacted_requests: number
   blocked_requests: number
   average_latency_ms: number | null
-}
-
-async function allowedCount(signal: AbortSignal) {
-  const page = await read<RequestPage>('requests?source=gateway&decision=allow&page_size=1', signal)
-  if (!count(page.total)) throw new Error('Invalid decision count')
-  return page.total
 }
 
 export function useOverview() {
   return useQuery({
     queryKey: ['overview'],
     queryFn: async ({ signal }) => {
-      // Bracket the aggregate with the allow count. Avoid combining counts from different snapshots.
-      const before = await allowedCount(signal).catch(() => null)
       const data = await read<Overview>('overview', signal)
       const { total_requests: total, blocked_requests: block, redacted_requests: redact,
-        average_latency_ms: average } = data
+        average_latency_ms: average, allowed_requests: allowed, groq_replies: replies } = data
       if (![total, block, redact].every(count) || block + redact > total
         || (average === null ? total !== 0 : !Number.isFinite(average) || average < 0)) {
         throw new Error('Invalid overview')
       }
       const remainder = total - block - redact
-      const after = remainder && before !== null ? await allowedCount(signal).catch(() => null) : null
-      const allow = remainder === 0 ? 0 : before !== null && before <= remainder && before === after ? before : null
-      return { total, block, redact, average, allow, failed: allow === null ? null : remainder - allow }
+      const allow = count(allowed) && allowed <= remainder ? allowed : null
+      const groqReplies = count(replies) && replies <= total ? replies : null
+      const { completed_requests: completed, incomplete_requests: incomplete, failed_requests: failed } = data
+      if (![completed, incomplete, failed].every(count) || allow === null
+        || completed !== allow + redact || total !== completed + block + failed) {
+        return { total, block, redact, average, allow, groqReplies, failed: null, completed: null, incomplete: null }
+      }
+      return { total, block, redact, average, allow, groqReplies, failed, completed, incomplete }
     },
     retry: false,
     refetchInterval: 30_000,

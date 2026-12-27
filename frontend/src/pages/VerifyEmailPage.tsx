@@ -1,11 +1,24 @@
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { authRequest } from '@/api/auth'
+import { trustedApi } from '@/api/session'
 import { AuthLayout } from '@/components/AuthLayout'
 import { PasswordInput } from '@/components/PasswordForm'
 import { Button, ButtonLink } from '@/components/ui/button'
 
 export function VerifyEmailPage() {
+  // A second link in the same tab only changes the fragment. Discard the
+  // previous form, password and outcome even if the same link is reopened.
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const reset = () => setAttempt(value => value + 1)
+    window.addEventListener('hashchange', reset)
+    return () => window.removeEventListener('hashchange', reset)
+  }, [])
+  return <VerificationForm key={attempt} />
+}
+
+function VerificationForm() {
   // Held in memory only. The fragment never reaches a server.
   const [token] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token'))
   const [pending, setPending] = useState(false)
@@ -37,7 +50,7 @@ export function VerifyEmailPage() {
   return (
     <AuthLayout>
       <h1 className="text-4xl font-bold tracking-tight">{verified ? 'Email verified' : 'Verify your email'}</h1>
-      {verified ? <>
+      {!trustedApi ? <p role="alert">Verification unavailable. Check the local API address.</p> : verified ? <>
         <p role="status">Your account is ready. Sign in with your email and password.</p>
         <ButtonLink to="/sign-in">Sign in</ButtonLink>
       </> : !token ? <>
@@ -45,7 +58,7 @@ export function VerifyEmailPage() {
         <ButtonLink to="/sign-in">Back to sign in</ButtonLink>
       </> : <>
         <p className="text-muted">Enter the password you chose when you created the account.</p>
-        <form method="post" onSubmit={submit} className="space-y-4 text-sm">
+        <form method="post" onSubmit={submit} aria-busy={pending} className="space-y-4 text-sm">
           <PasswordInput label="Password" autoComplete="current-password" />
           {error && <p role="alert">{error}</p>}
           <Button type="submit" variant="primary" className="w-full" disabled={pending}>

@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { ConsoleDenied, requestOptions, stages, type Inspection } from '@/api/requests'
 import { ErrorState, LoadingState } from '@/components/EmptyState'
 import { Findings, MatchedPolicies, Outcome } from '@/components/Inspection'
-import { providers, reasons, requestName } from '@/lib/labels'
+import { providerActivity, reasons, requestName } from '@/lib/labels'
 import { Button } from '@/components/ui/button'
 
 function InspectionDetails({ row }: { row: Inspection }) {
@@ -16,7 +16,7 @@ function InspectionDetails({ row }: { row: Inspection }) {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Outcome inspection={row} />
-          <span>{row.source === 'playground' ? 'Playground' : 'Gateway · ' + providers[row.provider_type]}</span>
+          <span>{row.source === 'playground' ? 'Playground' : 'Gateway · ' + providerActivity(row)}</span>
           {!row.incomplete && <span>· HTTP {row.status_code} · {row.latency_ms.toLocaleString()} ms</span>}
         </div>
         <p className="text-muted">{new Date(row.created_at).toLocaleString()}</p>

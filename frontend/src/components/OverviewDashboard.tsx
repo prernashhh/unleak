@@ -8,7 +8,7 @@ import { ConsoleDenied, requestOptions } from '@/api/requests'
 import { EmptyState, ErrorState, LoadingState } from '@/components/EmptyState'
 import { DetectionCategories, InspectionTime, Outcome } from '@/components/Inspection'
 import { Button } from '@/components/ui/button'
-import { providers, requestName } from '@/lib/labels'
+import { providerActivity, requestName } from '@/lib/labels'
 import { RefreshButton } from '@/components/ui/refresh-button'
 
 function Metrics({ data }: { data: NonNullable<ReturnType<typeof useOverview>['data']> }) {
@@ -42,6 +42,12 @@ function Metrics({ data }: { data: NonNullable<ReturnType<typeof useOverview>['d
         ))}
       </dl>
       <p className="pb-4 text-xs text-muted">
+        {data.completed !== null && <span className="block">
+          Completed (allowed or redacted) · {data.completed.toLocaleString()} · Incomplete · {data.incomplete.toLocaleString()}
+        </span>}
+        {data.groqReplies !== null && data.groqReplies > 0 && <span className="block font-semibold">
+          Groq replies received · {data.groqReplies.toLocaleString()}
+        </span>}
         {failed === null ? 'Full breakdown unavailable. Refresh to retry.' : 'Includes failed gateway requests. Excludes Playground and incomplete runs.'}
       </p>
     </div>
@@ -65,7 +71,7 @@ function ActivityRow({ id, index }: { id: string; index: number }) {
         <span>
           <span className="block font-semibold">{requestName(row.request_number)}</span>
           <span className="block font-medium"><InspectionTime date={row.created_at} /></span>
-          <span className="text-xs text-muted">{providers[row.provider_type]}{!row.incomplete && ` · HTTP ${row.status_code}`}</span>
+          <span className="text-xs text-muted">{providerActivity(row)}{!row.incomplete && ` · HTTP ${row.status_code}`}</span>
         </span>
         <span className="justify-self-end md:justify-self-start"><Outcome inspection={row} /></span>
         <DetectionCategories inspection={row} />
