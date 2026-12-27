@@ -1,5 +1,6 @@
 """Authenticated chat completions with deterministic policy enforcement and audit."""
 
+import asyncio
 from time import perf_counter
 from typing import Any
 from uuid import UUID, uuid4
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.auth import require_gateway_key
+from app.api.capacity import inspection_slot
 from app.api.errors import GatewayError
 from app.audit.schemas import AuditDecision, AuditFindingRecord, SecurityEventRecord
 from app.audit.service import (
@@ -38,9 +40,11 @@ from app.providers.errors import (
 )
 from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider
+from app.rate_limits import reserve_groq_budget
 from app.workspaces.keys import GatewayIdentity
 
 router = APIRouter()
+BODY_TIMEOUT_SECONDS = 10
 
 
 def _load_workspace_policies(session: Session, workspace_id: UUID) -> list[StoredPolicy]:
@@ -62,12 +66,18 @@ async def read_json_body(request: Request) -> bytearray:
 
     # Count actual bytes, including whitespace, even without Content-Length.
     body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > settings.max_request_bytes:
-            raise GatewayError(413, ErrorDetail(
-                type="invalid_request_error", code="request_too_large", message="Request body too large."
-            ))
-        body.extend(chunk)
+    try:
+        async with asyncio.timeout(BODY_TIMEOUT_SECONDS):
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > settings.max_request_bytes:
+                    raise GatewayError(413, ErrorDetail(
+                        type="invalid_request_error", code="request_too_large", message="Request body too large."
+                    ))
+                body.extend(chunk)
+    except TimeoutError:
+        raise GatewayError(408, ErrorDetail(
+            type="invalid_request_error", code="request_timeout", message="Request body timed out."
+        )) from None
     return body
 
 
@@ -208,8 +218,9 @@ def _audit_unavailable_error() -> GatewayError:
 
 @router.post(
     "/v1/chat/completions",
+    dependencies=[Depends(inspection_slot)],
     response_model_exclude_none=True,
-    responses={status: {"model": ErrorResponse} for status in (400, 401, 403, 413, 415, 429, 502, 503, 504)},
+    responses={status: {"model": ErrorResponse} for status in (400, 401, 403, 408, 413, 415, 429, 502, 503, 504)},
     openapi_extra={"requestBody": {
         "required": True,
         "content": {"application/json": {"schema": ChatCompletionRequest.model_json_schema(
@@ -235,6 +246,18 @@ async def chat_completions(
     def reserve() -> None:
         nonlocal reserved
         ensure_audit_ready(session)
+        if isinstance(provider, GroqProvider):
+            try:
+                permitted = reserve_groq_budget(session, settings, identity.workspace_id)
+            except Exception:
+                session.rollback()
+                raise AuditPersistenceError("Dispatch budget unavailable.") from None
+            if not permitted:
+                session.rollback()
+                raise GatewayError(429, ErrorDetail(
+                    type="rate_limit_error", code="gateway_rate_limited",
+                    message="Gateway forwarding limit reached.",
+                ))
         # A crash or ambiguous commit must leave a fail-closed record, never a retry job.
         record_security_event(session, SecurityEventRecord(
             request_id=request_id, workspace_id=identity.workspace_id,
@@ -348,6 +371,10 @@ async def chat_completions(
         return result.response
     except AuditPersistenceError:
         raise _audit_unavailable_error() from None
+    except GatewayError as exc:
+        raise await run_in_threadpool(
+            record_and_raise, exc, decision="error", failure_reason=exc.body.error.code,
+        ) from None
     except PolicyBlockedError as exc:
         request.state.policy_decision = exc.decision
         message = (

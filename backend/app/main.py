@@ -10,6 +10,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.auth import ConsoleBoundary, docker_console_peer
 from app.api.api_keys import router as api_keys_router
+from app.api.capacity import InspectionCapacity
 from app.api.chat import router as chat_router
 from app.api.errors import GatewayError, gateway_error_response
 from app.api.health import router as health_router
@@ -19,9 +20,12 @@ from app.api.playground import router as playground_router
 from app.api.policies import router as policies_router
 from app.api.requests import router as requests_router
 from app.api.sessions import router as sessions_router
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, validate_database
 from app.db.session import create_engine_from_settings, create_session_factory
 from app.detection.injection import InjectionScanner
+from app.detection.schemas import DetectionInput
+from app.detection.service import InspectionFailed
+from app.gateway.protection import inspect_content
 from app.mail import create_mailer
 
 
@@ -31,7 +35,7 @@ class ConsoleCORS(CORSMiddleware):
     def __init__(self, app: ASGIApp, settings: Settings):
         methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
         super().__init__(
-            app, allow_origins=settings.cors_origins, allow_methods=methods,
+            app, allow_origins=[o for o in settings.cors_origins if o not in ("*", "null")], allow_methods=methods,
             allow_headers=["Authorization", "Content-Type"],
         )
         self.google = settings.console_auth == "google"
@@ -49,7 +53,7 @@ class ConsoleCORS(CORSMiddleware):
 
 @asynccontextmanager
 async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
-    """Require a verified offline classifier before serving requests."""
+    """Publish the scanner only after both production inspection paths succeed."""
     settings: Settings = application.state.settings
     engine = create_engine_from_settings(settings)
     application.state.db_engine = engine
@@ -58,29 +62,50 @@ async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
         scanner = await asyncio.to_thread(
             InjectionScanner, settings.injection_concurrency, settings.injection_timeout_seconds
         )
-        application.state.injection_scanner = scanner
         try:
+            probe = DetectionInput(direction="request", messages=["Contact probe@example.org."])
+            findings = await asyncio.to_thread(inspect_content, probe)
+            if not any(f.detector == "pii" and f.category == "EMAIL_ADDRESS" for f in findings):
+                raise InspectionFailed("PII startup check failed")
+            await scanner.score_all(probe)
+            application.state.injection_scanner = scanner
             yield
         finally:
             application.state.injection_scanner = None
             await asyncio.to_thread(scanner.close)
     finally:
-        engine.dispose()
+        await asyncio.to_thread(engine.dispose)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the Sieve FastAPI application."""
     resolved_settings = settings or get_settings()
+    validate_database(resolved_settings)
+    production = resolved_settings.env == "production"
+    if production and (
+        resolved_settings.debug or resolved_settings.db_echo or resolved_settings.console_docker_bridge
+        or resolved_settings.console_auth != "local" or resolved_settings.password_auth_enabled
+        or resolved_settings.email_enabled or resolved_settings.external_forwarding_enabled
+        or resolved_settings.default_provider != "mock"
+        or resolved_settings.log_level.upper() in ("DEBUG", "TRACE")
+        or len(resolved_settings.gateway_key_pepper.get_secret_value().strip()) < 32
+        or not resolved_settings.production_hosts
+        or any(not host or any(c.isspace() or c in "*/?#@" for c in host)
+               for host in resolved_settings.production_hosts)
+    ):
+        raise RuntimeError("Unsafe or incomplete production gateway configuration")
 
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
         debug=resolved_settings.debug,
+        openapi_url=None if production else "/openapi.json",
         lifespan=_lifespan,
     )
     application.state.settings = resolved_settings
     application.state.console_peer = docker_console_peer(resolved_settings)
     application.state.injection_scanner = None
+    application.state.inspection_capacity = InspectionCapacity()
     application.add_exception_handler(GatewayError, gateway_error_response)
 
     google = resolved_settings.console_auth == "google"
@@ -92,14 +117,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             application.include_router(password_router(resolved_settings))
             application.state.mailer = create_mailer(resolved_settings)
 
-    application.add_middleware(ConsoleCORS, settings=resolved_settings)
+    if not production:
+        application.add_middleware(ConsoleCORS, settings=resolved_settings)
     application.add_middleware(ConsoleBoundary, settings=resolved_settings)
 
     application.include_router(health_router)
     application.include_router(chat_router)
-    application.include_router(policies_router)
-    application.include_router(requests_router)
-    application.include_router(playground_router)
+    if not production:
+        application.include_router(policies_router)
+        application.include_router(requests_router)
+        application.include_router(playground_router)
     return application
 
 

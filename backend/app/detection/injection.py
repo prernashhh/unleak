@@ -52,11 +52,21 @@ class InjectionScanner:
         self.service = DetectionService(registry)
         self.timeout = timeout
         self.slots = BoundedSemaphore(concurrency)
+        self.turns = asyncio.BoundedSemaphore(concurrency)
         self.pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="horizon")
 
     async def inspect(self, source: DetectionInput) -> tuple[Finding, ...]:
         """Standalone classification retains the evaluated inclusive 0.50 threshold."""
         return tuple(f for f in await self.score_all(source) if f.confidence >= 0.50)
+
+    async def score_request(self, source: DetectionInput) -> tuple[Finding, ...]:
+        """Only admitted HTTP requests may wait. Include waiting in the deadline."""
+        try:
+            async with asyncio.timeout(self.timeout):
+                async with self.turns:
+                    return await self.score_all(source)
+        except TimeoutError:
+            raise InspectionFailed("Classifier deadline exceeded") from None
 
     async def score_all(self, source: DetectionInput) -> tuple[Finding, ...]:
         """Return one validated score per message for workspace policy evaluation."""

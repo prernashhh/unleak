@@ -95,6 +95,30 @@ def begin(flow):
     return {"state": params["state"][0], "code": "synthetic-private-code"}
 
 
+def test_shared_start_budget_survives_app_recreation(flow, monkeypatch):
+    from app import rate_limits
+    from app.rate_limits import hit
+
+    client, _, calls = flow
+    factory = client.app.state.db_session_factory
+    settings = client.app.state.settings
+    now = datetime.now(UTC)
+
+    class Clock(datetime):
+        @staticmethod
+        def now(zone):
+            return now
+
+    monkeypatch.setattr(rate_limits, "datetime", Clock)
+    for _ in range(29):
+        assert hit(factory, settings, "oauth:start", "server", 30, timedelta(minutes=15))
+    begin(flow)
+    second = create_app(settings)
+    second.state.db_session_factory = factory
+    response = TestClient(second, base_url=BASE).post(START, headers=ORIGIN)
+    assert response.status_code == 429 and not calls
+
+
 def test_success_and_replay(flow, db_session, caplog):
     client, claims, calls = flow
     params = begin(flow)

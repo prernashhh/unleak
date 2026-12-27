@@ -4,8 +4,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,14 +19,16 @@ class Settings(BaseSettings):
         env_prefix="SIEVE_",
         env_file=(".env", str(_REPO_ROOT / ".env")),
         env_file_encoding="utf-8",
+        hide_input_in_errors=True,
         extra="ignore",
     )
 
-    app_name: str = "Sieve"
+    app_name: str = "Unleak"
     app_version: str = "0.1.0"
     env: Literal["development", "test", "production"] = "development"
     debug: bool = False
     host: str = "127.0.0.1"
+    production_hosts: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1"])
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: str = "INFO"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
@@ -49,6 +53,7 @@ class Settings(BaseSettings):
     external_forwarding_enabled: bool = False
     default_model: str = "mock-echo-v1"
     provider_timeout_seconds: float = Field(default=30, gt=0, allow_inf_nan=False)
+    groq_max_tokens: int = Field(default=256, ge=1, le=256)
     injection_timeout_seconds: float = Field(default=5, gt=0, allow_inf_nan=False)
     injection_concurrency: int = Field(default=1, ge=1, le=4)
     max_request_bytes: int = Field(default=262144, gt=0)
@@ -57,17 +62,47 @@ class Settings(BaseSettings):
     database_url: str = Field(
         default="postgresql+psycopg://sieve:sieve@127.0.0.1:5435/sieve",
         validation_alias=AliasChoices("SIEVE_DATABASE_URL", "DATABASE_URL"),
-        repr=False,
+        repr=False, exclude=True,
     )
     db_echo: bool = False
-    gateway_key_pepper: SecretStr = Field(default=SecretStr(""), repr=False)
+    gateway_key_pepper: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
     console_session_pepper: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
     groq_api_key: SecretStr = Field(
         default=SecretStr(""), validation_alias="GROQ_API_KEY", repr=False, exclude=True
     )
 
+    @model_validator(mode="after")
+    def bound_groq_trial(self) -> "Settings":
+        if self.default_provider == "groq":
+            self.provider_timeout_seconds = min(self.provider_timeout_seconds, 15)
+            self.max_request_bytes = min(self.max_request_bytes, 8192)
+            self.max_messages = min(self.max_messages, 4)
+            self.max_content_chars = min(self.max_content_chars, 1024)
+        return self
+
+
+def validate_database(settings: Settings) -> None:
+    """Check the application and migration target before opening a connection."""
+    if settings.env != "production":
+        return
+    try:
+        url = make_url(settings.database_url)
+        if (
+            url.drivername == "postgresql+psycopg"
+            and url.host and url.database and url.database.strip().lower() != "sieve"
+            and not (url.query.keys() & {"host", "hostaddr", "port", "dbname", "service"})
+            and (url.host in {"localhost", "127.0.0.1", "::1"}
+                 or url.query.get("sslmode") == "verify-full")
+        ):
+            return
+    except (ArgumentError, ValueError):
+        pass
+    raise RuntimeError("Unsafe or incomplete production gateway database configuration")
+
 
 @lru_cache
 def get_settings() -> Settings:
     """Return cached application settings instance."""
-    return Settings()
+    settings = Settings()
+    validate_database(settings)
+    return settings

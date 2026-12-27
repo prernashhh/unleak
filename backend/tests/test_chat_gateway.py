@@ -127,6 +127,26 @@ def test_classifier_failure_never_calls_provider(client, db_session, monkeypatch
     call.assert_not_awaited()
 
 
+def test_body_deadline_releases_capacity_without_forwarding(client, db_session, monkeypatch):
+    from fastapi import Request
+
+    _, _, headers = provision(db_session)
+    call = AsyncMock()
+
+    async def stalled(request):
+        yield b"{"
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr("app.api.chat.BODY_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(Request, "stream", stalled)
+    monkeypatch.setattr(MockProvider, "complete", call)
+    response = client.post(PATH, json=BODY, headers=headers)
+    assert response.status_code == 408
+    assert response.json()["error"]["code"] == "request_timeout"
+    call.assert_not_awaited()
+    assert client.app.state.inspection_capacity.admitted == 0
+
+
 def test_mock_completion_does_not_store_or_log_prompt(client, db_session, caplog):
     _, _, headers = provision(db_session)
     caplog.set_level("DEBUG")

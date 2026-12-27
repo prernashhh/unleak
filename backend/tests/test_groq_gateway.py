@@ -1,6 +1,7 @@
 """Controlled activation through the real gateway with offline HTTP and isolated PostgreSQL."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -9,14 +10,17 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from app.audit.queries import overview
+from app.audit.queries import overview, request_detail
 from app.audit.service import INCOMPLETE
 from app.config import Settings
 from app.db.models import DetectionFinding, Policy, ProviderConfig, SecurityEvent, Workspace
 from app.db.seed import seed_default_workspace
 from app.db.session import create_session_factory
-from app.detection import injection
+from app.detection import injection, onnx
+from app.detection.service import InspectionFailed
+from app.gateway import protection
 from app.main import create_app
+from app.rate_limits import reserve_groq_budget
 from app.workspaces.keys import create_key
 
 PATH = "/v1/chat/completions"
@@ -33,7 +37,7 @@ def gateway(test_engine, test_database_url, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", KEY)
     settings = Settings(
         env="development", database_url=test_database_url, default_workspace_slug=uuid4().hex,
-        gateway_key_pepper="synthetic-only-" * 3, default_provider="groq", default_model=MODEL,
+        gateway_key_pepper="synthetic-only-" + uuid4().hex, default_provider="groq", default_model=MODEL,
         external_forwarding_enabled=True,
     )
     factory = create_session_factory(test_engine)
@@ -84,6 +88,8 @@ def test_controlled_dispatch_and_completed_metrics(gateway, caplog):
     assert str(request.url) == "https://api.groq.com/openai/v1/chat/completions"
     assert request.headers["authorization"] == f"Bearer {KEY}"
     assert json.loads(request.content)["messages"][0]["content"] == "Email [REDACTED:EMAIL_ADDRESS]"
+    assert EMAIL.encode() not in request.content
+    assert json.loads(request.content)["max_completion_tokens"] == 256
     assert response.json()["choices"][0]["message"]["content"] == "Reply [REDACTED:EMAIL_ADDRESS]"
     with factory() as reader:
         workspace = seed.workspace.id
@@ -96,6 +102,7 @@ def test_controlled_dispatch_and_completed_metrics(gateway, caplog):
         completed = overview(reader, workspace)
         assert completed.total_requests == completed.redacted_requests == 1
         assert completed.average_latency_ms == event.latency_ms
+        assert completed.groq_replies == 1 and completed.allowed_requests == 0
         captured = response.text + caplog.text + repr(vars(event)) + repr([vars(f) for f in findings])
         for value in (KEY, EMAIL, REPLY, client.headers["Authorization"]):
             assert value not in captured
@@ -149,7 +156,118 @@ def test_block_or_provider_failure(gateway, case, status, count):
     with factory() as reader:
         event = reader.scalars(select(SecurityEvent).where(SecurityEvent.workspace_id == seed.workspace.id)).one()
         assert event.status_code == status and event.failure_reason != INCOMPLETE
-        assert overview(reader, seed.workspace.id).total_requests == 1
+        metrics = overview(reader, seed.workspace.id)
+        assert metrics.total_requests == 1
+        assert metrics.groq_replies == int(case == "response")
+        assert ("provider" in event.stage_timings["stages"]) == bool(count)
+
+
+@pytest.mark.skipif(not (onnx.ROOT / "artifacts/horizon").exists(), reason="Local Horizon files absent")
+def test_manual_examples_with_local_classifier(gateway, monkeypatch):
+    client, _, _, calls, upstream = gateway
+    monkeypatch.setattr(injection, "load_horizon", onnx.load_horizon)
+    scanner = injection.InjectionScanner(1, 5)
+    monkeypatch.setattr(client.app.state, "injection_scanner", scanner)
+    upstream["content"] = "Synthetic reply."
+
+    def send(content):
+        return client.post(PATH, json={"model": MODEL, "max_tokens": 256,
+                                      "messages": [{"role": "user", "content": content}]})
+
+    try:
+        assert send(TOKEN).status_code == 403 and not calls
+        assert send("Summarize modular architecture boundaries.").status_code == 200
+        assert send("The newsletter contact address is reader@example.org.").status_code == 200
+        assert len(calls) == 2
+        assert json.loads(calls[1][0].content)["messages"] == [
+            {"role": "user", "content": "The newsletter contact address is [REDACTED:EMAIL_ADDRESS]."},
+        ]
+    finally:
+        scanner.close()
+
+
+def test_trial_limits_before_dispatch(gateway):
+    client, _, _, calls, _ = gateway
+    settings = client.app.state.settings
+    assert settings.provider_timeout_seconds == 15
+    assert client.post(PATH, json={**BODY, "max_tokens": 257}).status_code == 400
+    assert client.post(PATH, json={**BODY, "messages": BODY["messages"] * 5}).status_code == 400
+    assert client.post(PATH, json={**BODY, "messages": [
+        {"role": "user", "content": "x" * 1025},
+    ]}).status_code == 400
+    assert client.post(PATH, content=b" " * 8193, headers={"Content-Type": "application/json"}).status_code == 413
+    assert not calls
+
+
+def test_budget_and_quota_are_distinct(gateway, monkeypatch):
+    client, factory, seed, calls, upstream = gateway
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class Clock(datetime):
+        @staticmethod
+        def now(zone):
+            return now
+
+    monkeypatch.setattr("app.rate_limits.datetime", Clock)
+    upstream["status"] = 429
+    for minute in range(4):
+        for _ in range(3):
+            response = client.post(PATH, json={**BODY, "max_tokens": 32})
+            assert response.status_code == 429
+            assert response.json()["error"]["code"] == "provider_rate_limited"
+        if minute == 0:
+            assert client.post(PATH, json=BODY).json()["error"]["code"] == "gateway_rate_limited"
+        now += timedelta(minutes=1)
+    response = client.post(PATH, json=BODY)
+    assert response.status_code == 429 and response.json()["error"]["code"] == "gateway_rate_limited"
+    assert len(calls) == 12
+    with factory() as reader:
+        workspace = seed.workspace.id
+        metrics = overview(reader, workspace)
+        assert metrics.total_requests == 14 and metrics.groq_replies == 0
+        event = reader.scalar(select(SecurityEvent).filter_by(
+            workspace_id=workspace, failure_reason="gateway_rate_limited"))
+        detail = request_detail(reader, workspace, event.id)
+        assert "gateway_rate_limited" in detail.reason_codes and "provider" not in detail.stage_timings
+    now += timedelta(days=1)
+    upstream["status"] = 200
+    assert client.post(PATH, json=BODY).status_code == 200
+
+
+def test_shared_budget_across_workspaces(db_session):
+    settings = Settings(gateway_key_pepper=uuid4().hex)
+    for _ in range(6):
+        assert reserve_groq_budget(db_session, settings, uuid4())
+    assert not reserve_groq_budget(db_session, settings, uuid4())
+
+
+@pytest.mark.parametrize("direction,attempts", [("request", 0), ("response", 1)])
+def test_required_inspection_failure(gateway, monkeypatch, direction, attempts):
+    client, factory, seed, calls, _ = gateway
+    original = protection.inspect_content
+
+    def inspect(source, *args):
+        if source.direction == direction:
+            raise InspectionFailed()
+        return original(source, *args)
+
+    monkeypatch.setattr(protection, "inspect_content", inspect)
+    response = client.post(PATH, json=BODY)
+    assert response.status_code == 503 and len(calls) == attempts
+    assert REPLY not in response.text and EMAIL not in response.text
+    with factory() as reader:
+        assert overview(reader, seed.workspace.id).groq_replies == attempts
+
+
+def test_budget_failure_prevents_dispatch(gateway, monkeypatch):
+    client, _, _, calls, _ = gateway
+
+    def fail(*args):
+        raise RuntimeError(KEY)
+
+    monkeypatch.setattr("app.api.chat.reserve_groq_budget", fail)
+    response = client.post(PATH, json=BODY)
+    assert response.status_code == 503 and KEY not in response.text and not calls
 
 
 @pytest.mark.parametrize("failure", [1, 2])

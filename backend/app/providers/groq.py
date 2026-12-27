@@ -1,5 +1,6 @@
 """Fixed-endpoint Groq adapter with one-shot dispatch after audit reservation."""
 
+import json
 import re
 
 import httpx
@@ -21,6 +22,7 @@ class GroqProvider:
     def __init__(self, settings: Settings, *, transport: httpx.MockTransport | None = None):
         self._key = settings.groq_api_key
         self._timeout = settings.provider_timeout_seconds
+        self._max_tokens = settings.groq_max_tokens
         self._transport = transport
         self._model = settings.default_model
         self._enabled = (
@@ -55,15 +57,32 @@ class GroqProvider:
             raise ProviderUnavailable
 
         payload = request.model_dump(exclude_none=True)
-        if "max_tokens" in payload:
-            payload["max_completion_tokens"] = payload.pop("max_tokens")
+        payload["max_completion_tokens"] = min(payload.pop("max_tokens", self._max_tokens), self._max_tokens)
         try:
             async with httpx.AsyncClient(
                 transport=self._transport, timeout=self._timeout, trust_env=False, follow_redirects=False
             ) as client:
-                response = await client.post(
-                    _ENDPOINT, headers={"Authorization": f"Bearer {key}"}, json=payload
-                )
+                async with client.stream(
+                    "POST", _ENDPOINT, headers={"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"},
+                    json=payload,
+                ) as response:
+                    if response.status_code == 429:
+                        raise ProviderRateLimited
+                    if response.status_code in (408, 504):
+                        raise ProviderTimeout
+                    if response.status_code in (401, 402, 403) or response.status_code >= 500:
+                        raise ProviderUnavailable
+                    if response.status_code != 200:
+                        raise ProviderError
+                    if response.headers.get("content-encoding", "identity") != "identity":
+                        raise InvalidProviderResponse
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(body) + len(chunk) > 65536:
+                            raise InvalidProviderResponse
+                        body.extend(chunk)
+        except ProviderError:
+            raise
         except httpx.TimeoutException:
             raise ProviderTimeout from None
         except httpx.RequestError:
@@ -71,18 +90,9 @@ class GroqProvider:
         except Exception:
             raise ProviderError from None
 
-        if response.status_code == 429:
-            raise ProviderRateLimited
-        if response.status_code in (408, 504):
-            raise ProviderTimeout
-        if response.status_code in (401, 403) or response.status_code >= 500:
-            raise ProviderUnavailable
-        if response.status_code != 200:
-            raise ProviderError
-
         # Discard provider-specific metadata. Never propagate raw bodies or parsing errors.
         try:
-            data = response.json()
+            data = json.loads(body)
             choices = data["choices"]
             if data["object"] != "chat.completion" or not isinstance(choices, list) or len(choices) != 1:
                 raise InvalidProviderResponse
@@ -95,7 +105,7 @@ class GroqProvider:
                 "finish_reason": choice["finish_reason"],
                 "message": {"role": message["role"], "content": message["content"]},
             })
-            if result.index != 0 or key in result.message.content:
+            if result.index != 0 or not result.message.content.strip() or key in result.message.content:
                 raise InvalidProviderResponse
             return result
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):

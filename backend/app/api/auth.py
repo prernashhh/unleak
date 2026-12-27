@@ -29,6 +29,8 @@ class ConsoleBoundary:
     def __init__(self, app: ASGIApp, settings: Settings):
         self.app = app
         self.google = settings.console_auth == "google"
+        self.production = settings.env == "production"
+        self.production_hosts = {host.lower() for host in settings.production_hosts}
         names = ("localhost", "127.0.0.1", "[::1]")
         self.hosts = {f"{name}:{settings.port}" for name in names}
         if settings.port in (80, 443):
@@ -63,19 +65,42 @@ class ConsoleBoundary:
             scope["query_string"] = b""
             if self.google and scope["path"] == "/api/v1/auth/google/callback":
                 scope.setdefault("state", {})["oauth_query"] = query
-        if scope["type"] == "http" and scope["path"].startswith("/api/v1/") and (
-            self.google or scope["path"].startswith("/api/v1/auth/")
-        ):
+        if scope["type"] == "http":
             original_send = send
+            started = False
 
             async def private_send(message: Message) -> None:
+                nonlocal started
                 if message["type"] == "http.response.start":
+                    started = True
                     headers = MutableHeaders(scope=message)
                     headers["cache-control"] = "no-store"
                     headers["referrer-policy"] = "no-referrer"
+                    headers["x-content-type-options"] = "nosniff"
+                    headers["x-frame-options"] = "DENY"
+                    if self.production or scope["path"].startswith(("/api/", "/v1/")):
+                        headers["content-security-policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+                    if self.production and scope["scheme"] == "https":
+                        headers["strict-transport-security"] = "max-age=31536000"
                 await original_send(message)
 
             send = private_send
+            if self.production:
+                hosts = Headers(scope=scope).getlist("host")
+                if len(hosts) != 1 or hosts[0].lower() not in self.production_hosts:
+                    error = GatewayError(400, ErrorDetail(
+                        type="invalid_request_error", code="invalid_host", message="Invalid host.",
+                    ))
+                    response = await gateway_error_response(Request(scope), error)
+                    await response(scope, receive, send)
+                    return
+                if scope["path"].startswith("/api/v1/"):
+                    error = GatewayError(404, ErrorDetail(
+                        type="invalid_request_error", code="not_found", message="Not found.",
+                    ))
+                    response = await gateway_error_response(Request(scope), error)
+                    await response(scope, receive, send)
+                    return
         if scope["type"] == "http" and scope["path"].startswith("/api/v1/") and not self.trusted(scope):
             error = GatewayError(403, ErrorDetail(
                 type="authentication_error", code="untrusted_console_request",
@@ -84,7 +109,18 @@ class ConsoleBoundary:
             response = await gateway_error_response(Request(scope), error)
             await response(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        try:
+            await self.app(scope, receive, send)
+        except Exception:
+            if not self.production or scope["type"] != "http":
+                raise
+            if started:
+                raise RuntimeError("Response interrupted") from None
+            error = GatewayError(500, ErrorDetail(
+                type="server_error", code="internal_error", message="Request failed.",
+            ))
+            response = await gateway_error_response(Request(scope), error)
+            await response(scope, receive, send)
 
 
 def require_gateway_key(
@@ -150,7 +186,7 @@ def require_local_peer(request: Request) -> None:
         ))
 
     settings = request.app.state.settings
-    if not settings.console_local_only:
+    if settings.env == "production" or not settings.console_local_only:
         raise GatewayError(503, ErrorDetail(
             type="server_error",
             code="console_auth_required",

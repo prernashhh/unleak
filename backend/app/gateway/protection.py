@@ -227,7 +227,7 @@ async def inspect_request(
             trace.stages["request_injection"] = {"status": "error", "duration_ms": 0}
             raise InspectionFailed("Required classifier unavailable")
         try:
-            scores = await scanner.score_all(source)
+            scores = await scanner.score_request(source)
             # Only report messages matching at least one active rule as threats.
             minimum = min(thresholds)
             trace.threat_findings = tuple(f for f in scores if f.confidence >= minimum)

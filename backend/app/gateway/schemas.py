@@ -32,6 +32,14 @@ class ChatCompletionRequest(Contract):
     top_p: float | None = Field(default=None, ge=0, le=1)
     max_tokens: int | None = Field(default=None, gt=0)
 
+    @field_validator("max_tokens")
+    @classmethod
+    def limit_groq_completion(cls, value: int | None, info: ValidationInfo) -> int | None:
+        settings = info.context or get_settings()
+        if settings.default_provider == "groq" and value is not None and value > settings.groq_max_tokens:
+            raise ValueError("Completion limit exceeded")
+        return value
+
     @field_validator("model")
     @classmethod
     def validate_model(cls, value: str, info: ValidationInfo) -> str:

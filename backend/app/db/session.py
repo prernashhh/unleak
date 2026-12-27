@@ -17,6 +17,7 @@ def create_engine_from_settings(settings: Settings | None = None) -> Engine:
     return create_engine(
         resolved.database_url,
         echo=resolved.db_echo,
+        hide_parameters=True,
         pool_pre_ping=True,
     )
 

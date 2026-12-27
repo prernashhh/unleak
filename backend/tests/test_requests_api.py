@@ -43,13 +43,18 @@ def test_overview_only_counts_local_terminal_events(console, db_session):
     record(db_session, other, "block", 500)
     assert client.get(OVERVIEW).json() == {
         "total_requests": 0, "redacted_requests": 0, "blocked_requests": 0,
-        "average_latency_ms": None,
+        "completed_requests": 0, "incomplete_requests": 0, "failed_requests": 0,
+        "average_latency_ms": None, "allowed_requests": 0, "groq_replies": 0,
     }
     for index, decision in enumerate(("allow", "redact", "block", "error")):
         record(db_session, local, decision, index)
+    record(db_session, local, "error", 900, failure_reason="audit_incomplete")
+    record(db_session, other, "error", 900, failure_reason="audit_incomplete")
+    record(db_session, local, "error", 900, source="playground")
     assert client.get(OVERVIEW).json() == {
         "total_requests": 4, "redacted_requests": 1, "blocked_requests": 1,
-        "average_latency_ms": 1.5,
+        "completed_requests": 2, "incomplete_requests": 1, "failed_requests": 1,
+        "average_latency_ms": 1.5, "allowed_requests": 1, "groq_replies": 0,
     }
 
 

@@ -1,5 +1,7 @@
 """Fixed gateway errors. Never serialize exceptions, field paths or submitted values."""
 
+import asyncio
+
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -30,6 +32,33 @@ def invalid_parameters() -> GatewayError:
     ))
 
 
+async def _bounded_form(request: Request) -> Request:
+    """Bound actual bytes before FastAPI parses a console JSON body."""
+    body = bytearray()
+    limit = min(65536, request.app.state.settings.max_request_bytes)
+    try:
+        async with asyncio.timeout(10):
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > limit:
+                    raise GatewayError(413, ErrorDetail(
+                        type="invalid_request_error", code="request_too_large", message="Request body too large.",
+                    ))
+                body.extend(chunk)
+    except TimeoutError:
+        raise GatewayError(408, ErrorDetail(
+            type="invalid_request_error", code="request_timeout", message="Request body timed out.",
+        )) from None
+
+    async def receive():
+        nonlocal body
+        if body is None:
+            return await request.receive()
+        payload, body = bytes(body), None
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    return Request(request.scope, receive)
+
+
 class ConsoleValidationRoute(APIRoute):
     """Suppress request diagnostics, including errors from merged policy patches."""
 
@@ -38,6 +67,8 @@ class ConsoleValidationRoute(APIRoute):
 
         async def sanitized(request: Request):
             try:
+                if self.body_field is not None:
+                    request = await _bounded_form(request)
                 return await handler(request)
             except (RequestValidationError, ValidationError):
                 raise invalid_parameters() from None

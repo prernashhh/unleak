@@ -14,14 +14,19 @@ from app.db.models import DetectionFinding, SecurityEvent, Workspace
 from app.policies.schemas import ReasonCode
 
 _REASONS = frozenset(get_args(ReasonCode)) | {
-    "invalid_request", "request_too_large", "unsupported_media_type", "policy_blocked",
+    "invalid_request", "request_timeout", "request_too_large", "unsupported_media_type", "policy_blocked",
     "inspection_failed", "provider_timeout", "provider_error", "provider_unavailable",
-    "invalid_provider_response", "provider_rate_limited", INCOMPLETE,
+    "invalid_provider_response", "provider_rate_limited", "gateway_rate_limited", INCOMPLETE,
 }
 
 
 class Overview(BaseModel):
     total_requests: int
+    completed_requests: int
+    incomplete_requests: int
+    failed_requests: int
+    allowed_requests: int
+    groq_replies: int
     redacted_requests: int
     blocked_requests: int
     average_latency_ms: float | None
@@ -76,20 +81,33 @@ class RequestDetail(RequestSummary):
 
 
 def overview(session: Session, workspace_id: UUID) -> Overview:
-    total, redacted, blocked, average = session.execute(
+    terminal = SecurityEvent.failure_reason.is_distinct_from(INCOMPLETE)
+    total, incomplete, failed, allowed, replies, redacted, blocked, average = session.execute(
         select(
-            func.count(),
-            func.count().filter(SecurityEvent.decision == "redact"),
-            func.count().filter(SecurityEvent.decision == "block"),
-            func.avg(SecurityEvent.latency_ms),
+            func.count().filter(terminal),
+            func.count().filter(~terminal),
+            func.count().filter(terminal, SecurityEvent.decision == "error"),
+            func.count().filter(terminal, SecurityEvent.decision == "allow"),
+            func.count().filter(
+                terminal,
+                SecurityEvent.provider_type == "groq",
+                SecurityEvent.stage_timings["stages"]["provider"]["status"].as_string() == "ok",
+            ),
+            func.count().filter(terminal, SecurityEvent.decision == "redact"),
+            func.count().filter(terminal, SecurityEvent.decision == "block"),
+            func.avg(SecurityEvent.latency_ms).filter(terminal),
         ).where(
             SecurityEvent.workspace_id == workspace_id,
             SecurityEvent.source == "gateway",
-            SecurityEvent.failure_reason.is_distinct_from(INCOMPLETE),
         )
     ).one()
     return Overview(
         total_requests=total,
+        completed_requests=allowed + redacted,
+        incomplete_requests=incomplete,
+        failed_requests=failed,
+        allowed_requests=allowed,
+        groq_replies=replies,
         redacted_requests=redacted,
         blocked_requests=blocked,
         average_latency_ms=average,

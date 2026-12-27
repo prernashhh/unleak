@@ -18,6 +18,7 @@ from app.console_identity import (
     token_digest, verify_console_token,
 )
 from app.db.models import ConsoleSession, OAuthAttempt
+from app.rate_limits import hit
 
 FLOW = "sieve_local_flow"
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -96,7 +97,7 @@ def google_router(settings: Settings) -> APIRouter:
         require_local_peer(request)
         if request.headers.get("origin") != settings.console_origin:
             return failure(request, 403)
-        # Local single-process budget. No user or client identifiers retained.
+        # Keep the rolling local guard across shared fixed-window boundaries.
         with lock:
             now = monotonic()
             while starts and starts[0] <= now - 900:
@@ -105,6 +106,9 @@ def google_router(settings: Settings) -> APIRouter:
                 return failure(request, 429)
             starts.append(now)
         try:
+            if not hit(request.app.state.db_session_factory, settings, "oauth:start", "server",
+                       30, timedelta(minutes=15)):
+                return failure(request, 429)
             state, nonce, verifier = (new_console_token() for _ in range(3))
             with oauth_client(settings) as client:
                 url, _ = client.create_authorization_url(

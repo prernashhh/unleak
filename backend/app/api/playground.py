@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.sessions import console_workspace
+from app.api.capacity import inspection_slot
 from app.api.chat import _audit_unavailable_error, _elapsed_ms, _load_workspace_policies, read_json_body
 from app.api.errors import GatewayError
 from app.audit.queries import StageTiming
@@ -43,7 +44,7 @@ class InspectionResult(BaseModel):
     sanitized_output: str | None = Field(repr=False)
 
 
-@router.post("/inspect", openapi_extra={"requestBody": {
+@router.post("/inspect", dependencies=[Depends(inspection_slot)], openapi_extra={"requestBody": {
     "required": True, "content": {"application/json": {"schema": PlaygroundInput.model_json_schema()}},
 }})
 async def inspect(

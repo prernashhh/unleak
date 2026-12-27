@@ -72,6 +72,7 @@ def test_groq_contract(settings, caplog):
 
 @pytest.mark.parametrize(("status", "failure", "mapped"), [
     (401, ProviderUnavailable, 503), (403, ProviderUnavailable, 503),
+    (402, ProviderUnavailable, 503),
     (429, ProviderRateLimited, 429), (503, ProviderUnavailable, 503),
     (504, ProviderTimeout, 504), (307, ProviderError, 502),
     (httpx.ReadTimeout, ProviderTimeout, 504), (httpx.ConnectError, ProviderUnavailable, 503),
@@ -103,7 +104,7 @@ def test_groq_failures(settings, caplog, status, failure, mapped):
 
 
 @pytest.mark.parametrize("body", [
-    PRIVATE, "{}", "null",
+    PRIVATE, "{}", "null", " " * 65536 + json.dumps({"object": "chat.completion", "choices": [CHOICE]}),
     json.dumps({"object": "chat.completion", "choices": []}),
     json.dumps({"object": "chat.completion", "choices": [CHOICE, CHOICE]}),
     json.dumps({"object": "chat.completion", "choices": [{**CHOICE, "message": {"content": PRIVATE}}]}),
