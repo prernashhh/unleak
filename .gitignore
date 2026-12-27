@@ -20,6 +20,7 @@ build/
 # Frontend (Phase 1+)
 node_modules/
 frontend/dist/
+frontend/dist-site/
 .vite/
 coverage/
 playwright-report/
