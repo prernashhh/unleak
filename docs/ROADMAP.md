@@ -6,13 +6,20 @@
 | :---: | :--- | :--- |
 | 0 | Planning and documentation | Completed |
 | 1 | Project foundation | Completed |
-| 2 | Gateway engine | In progress |
+| 2 | Gateway engine | Implemented. Original latency target unproven |
 | 3 | Data protection | Completed on original synthetic criteria |
 | 4 | Threat detection | Completed on synthetic criteria |
-| 5 | Policy enforcement | In progress |
-| 6 | Product interface | Pending |
-| 7 | Security and reliability | Phase 7A planning complete |
-| 8 | Deployment | Pending |
+| 5 | Policy enforcement | Offline enforcement verified. Groq opt-in only |
+| 6 | Product interface | Implemented with browser regression coverage |
+| 7 | Security and reliability | Local auth and 7B–7C verified. Membership and release checks open |
+| 8 | Public experience | Landing page and synthetic demo delivered |
+| 9 | Deployment readiness | Offline rehearsal complete. No deployment |
+
+See the [final review](FINAL_REVIEW.md) for current evidence and outstanding work. Earlier milestone notes describe the state at the time of each check.
+
+### Portfolio review
+
+- [x] Reconcile delivery status, correct verification and workspace integration gaps, run the full backend and relevant browser suites, and document the [portfolio walkthrough](PORTFOLIO.md). See the [local startup commands](../README.md#run-locally).
 
 ---
 
@@ -37,7 +44,7 @@
 - [x] Phase 2C: Register authenticated `POST /v1/chat/completions` and forward validated requests through the async `LLMProvider` protocol to the local `MockProvider`. Require an active mock configuration matching the authenticated workspace and model. Missing, inactive, external or mismatched configurations return sanitized `503` errors. Tests cover isolation, authentication and prompt exclusion from SQL and logs.
 - [x] Phase 2D: Limit each mock provider call to one attempt with a positive, finite `SIEVE_PROVIDER_TIMEOUT_SECONDS` (default 30). Preserve caller cancellation, revalidate responses and return sanitized errors for rate limits (429), invalid responses or unexpected failures (502), unavailability (503) and timeouts (504). External forwarding remains disabled.
 - [x] Phase 2E: Add the HTTPX Groq adapter with a fixed endpoint, environment-only credentials and mocked success, malformed response, authentication, rate limit and timeout tests. Gateway routing remains mock-only.
-- [ ] Implement 5-stage checkpoint trace structure
+- [x] Record checkpoint metadata with `AuditTrace`. The implementation separates request content, injection, request policy, provider, response inspection and response policy where reached.
 - [x] Expose key management to authenticated localhost workspace owners (7A.7).
 - **Acceptance Criteria**: Valid gateway key authenticates and proxies non-streaming text requests to `MockProvider` in `< 50 ms` p95 overhead; unsupported features (`stream=true`, tools, multimodal) return explicit `400`/`422` errors; missing/invalid/revoked keys return `401`; cross-workspace key/resource access returns `404`; raw API keys never appear in DB or logs (verified by Pytest).
 
@@ -152,7 +159,7 @@
 - [x] **7A.1 Plan and templates.** Google OAuth 2.0 and OIDC, PostgreSQL sessions, isolated workspaces, demo, optional Resend and public Unleak branding approved. Reviewed supplied localhost URLs offline. No feature implementation or provider validation.
 - [x] **7A.2 Google identity and session storage.** Revision `f2148c5b7d03`, atomic private workspace provisioning and keyed token digests. Linux Docker backend passed 440 tests including 11 new cases covering migration rollback, gateway data preservation, concurrent first login, identity uniqueness, membership isolation and session constraints. Local console access unchanged.
 - [x] **7A.3 Google flow.** Applied development revision `f2148c5b7d03` and verified workspace and gateway key preservation. Added localhost Authlib code exchange, single-use PKCE binding, state, nonce, OIDC verification, scoped credentialed CORS and initial session rotation. Linux Docker passed 463 tests including 23 OAuth cases. Two initial synthetic exchanges escaped the HTTP mock. Tests now require an injected transport and block network connections. Live sign-in remains unverified. Keep local mode active.
-- [ ] **7A.4 Brand and settings.** Update visible strings and accessible names. Complete typed settings and secret masking. Test disabled defaults, invalid combinations and unchanged internal identifiers, themes and gateway keys.
+- [x] **7A.4 Brand and settings.** Unleak branding includes the default health identity. Typed settings, masking, disabled defaults, production guards, themes and key controls have regression coverage. Existing internal identifiers remain compatible.
 - [x] **7A.5 Sessions.** Added session bootstrap, idle and absolute expiry, logout, rotation, CSRF and revocation. Applied development migration `af82d0413ac6` and verified the deactivation trigger. Membership deletion cascades to sessions. Localhost cookies remain host-only, HttpOnly and SameSite=Lax. Production mode stays disabled.
 - [x] **7A.6 Workspace access.** Enforced active membership and role checks across existing console routes, including event aliases and Playground. Switching requires membership and rotates both credentials without extending the absolute deadline. Tested cross-workspace denial and gateway credential separation. Linux Docker passed 478 tests including 15 new session cases with synthetic credentials and no external network. [Offline test commands](CONSOLE_AUTH.md#local-verification). Last-owner race tests accompany membership mutations in 7A.7.
 - [x] **7A.10a Member sign-in, advanced before 7A.7.** Connected Google navigation, protected routes, session bootstrap, identity, viewer restrictions, credentialed requests, CSRF, expiry and logout. Workspace changes reset cached data and drafts. Passed 479 isolated Linux backend tests, 24 local dashboard browser tests, 3 mocked authentication journeys on both Vite dev and the production preview, lint and both builds. [Manual sign-in and endpoint checks](CONSOLE_AUTH.md#manual-google-sign-in) remain available for a live Google test.
@@ -160,16 +167,37 @@
 - [x] **Browser tab.** Keep the logo and use only Unleak as the title.
 - [x] **7A.7 Gateway keys.** Owner-only listing, one-time creation, optional expiry and confirmed revocation. Verified workspace and CSRF enforcement, mobile layout and a [mock gateway request before and after revocation](CONSOLE_AUTH.md#gateway-api-keys).
 - [ ] **7A.7 Membership.** Owner-only single-use invitations, role changes and removal. Test expiry, verified-recipient matching and revocation. Manual invites work without delivery.
-- [ ] **7A.8 Anonymous demo.** Provision expiring synthetic workspaces with rate limits. Two concurrent visitors cannot see each other, reach member data, create keys, send mail or forward prompts.
+- **7A.8 Anonymous demo.** Delivered in 8B with browser-only fixtures. Server-backed disposable workspaces remain deferred.
 - [ ] **7A.9 Optional Resend.** Add preference and delivery migrations. Test all four message types with mocked transport, opt-in alerts, quotas, deduplication, failure isolation and zero calls when disabled.
 - [ ] **7A.10b Member console.** Add the workspace picker, invitation acceptance and owner-only membership controls after 7A.7. Test cache clearing and keyboard navigation.
-- [ ] **7A.11 Public landing and dashboard refinement.** Build the [public page](DESIGN.md#public-landing-page) with a labeled synthetic gateway hero, guardian reactions, before-and-after examples, scroll reveals and interactive integration snippets before sign-in. Preserve Google and demo entry and deep links. Verify [Overview](DESIGN.md#dashboard-refinement) guides empty workspaces, highlights only confirmed new activity and status changes, and preserves existing interactions. Test unchanged refreshes, demo isolation, keyboard access, reduced motion, performance and both themes from mobile to desktop.
+- [ ] **7A.11 Dashboard refinement.** Public landing delivered in 8A. Verify [Overview](DESIGN.md#dashboard-refinement) guides empty workspaces, highlights only confirmed new activity and status changes, and preserves existing interactions. Test unchanged refreshes, demo isolation, keyboard access, reduced motion, performance and both themes from mobile to desktop.
 - [ ] **7A.12 Release review.** Run isolated backend and Playwright suites, lint, build, leakage tests and production configuration checks. Review TLS, backup restoration, migration rollback and remaining risks in SECURITY_AUDIT.md. Keep public exposure gated. Live provider checks require separate approval.
+
+### Phase 7B.1: Detector startup and readiness
+
+- [x] Warm the shared Presidio/spaCy analyzer and bounded Horizon scanner with synthetic input before serving requests. [Detector readiness](ARCHITECTURE.md#detector-startup-and-readiness) gates Compose health. Test failed startup, shutdown, reuse and readiness without live forwarding.
+- Local Linux Docker benchmark used three fresh Python processes per revision, isolated PostgreSQL and authenticated mock chat with a fixed synthetic message. Median lifespan entry took 10.49 s before and 17.97 s after. Median first request fell from 4,548 ms to 204 ms. Median of seven subsequent requests per process, then across processes, rose from 57.6 ms to 73.6 ms.
+- Median process RSS at lifespan entry completion rose from 689.6 to 755.0 MiB. After warm requests it was 760.7 and 753.5 MiB respectively. Measurements include TestClient and exclude container startup, application imports from startup timing, and PostgreSQL memory. Three runs cannot establish a steady-state regression or savings.
+
+### Phase 7B.2: Context-aware PII accuracy
+
+- [x] Evaluate 40 synthetic development and 40 held-out messages, including technical names used as personal identifiers. Narrow person and location exclusions by context. Verify exact-position redaction, fail-closed behavior and preservation of prior true positives. [Results and limitations](PROTECTION_EVALUATION.md#phase-7b2-technical-context) include three remaining held-out person errors.
+
+- [x] Verify that the two known held-out boundary and category errors still mask the sensitive names. [Overnight verification](OVERNIGHT_PROGRESS.md) records the focused test run.
+
+### Phase 7B.3: Performance and concurrency
+
+- [x] Bound chat and Playground admission before database checkout, include classifier waiting in its existing deadline, time out stalled bodies and keep probes independent of synchronous workers. [Isolated measurements](PERFORMANCE.md) cover startup, serial and concurrent mock traffic, detector timings, RSS, readiness and pool recovery. The historical readiness exit remains unexplained.
+
+### Phase 7B.4: Production security hardening
+
+- Hardened the gateway-only production boundary, bounded console form parsing, restricted CORS, added security headers and persisted OAuth start limits. Overview distinguishes incomplete reservations, successful redactions, blocks and terminal errors. See [security audit and release gates](SECURITY_AUDIT.md).
 
 ### Remaining reliability work
 
-- [ ] Evaluate live Groq forwarding separately with explicit approval and synthetic inputs. Keep credentials in server environment configuration.
-- [ ] Add request size limits, rate/timeout guards, and security header middleware
+- [x] Prepare the [controlled Groq trial](GROQ_TRIAL.md). Bound inputs, completions, deadlines and dispatch budgets. Verify request and response enforcement offline and distinguish Groq replies from gateway outcomes.
+- [ ] Operator reported three earlier trial outcomes. Recheck account permissions, quota, response handling and dashboard activity before wider use. The final review used no live provider.
+- [ ] Verify deployment ingress limits and distributed abuse controls before public access.
 - [x] Overview and policy update → Playground block/redact → Requests inspection covered in Phase 6F.2.
 - [ ] Run redaction-leak, fail-closed, and adversarial test suite and document observed accuracy/latency results
 - **Acceptance Criteria**: Groq integration works with mocked HTTPX tests and live optional env key; console routes require authentication when non-local deployment mode is enabled; Playwright E2E suite passes end-to-end; zero prompt/response/secret leakage across all E2E and adversarial tests; evaluation summary recorded before claiming production readiness.
@@ -184,8 +212,25 @@
 - [ ] **7A.13d Screens.** Account page for password change and linking. Theme coverage for the three screens built in 7A.13b.
 - [ ] **7A.13e Review.** Full suites, leakage tests, SECURITY_AUDIT.md, then decide whether to enable.
 
+### Phase 7C: Authentication readiness and verification
+
+- [x] Verify Google and password flows offline, including callback and verification replay, session revocation, CSRF, workspace boundaries and owner key lifecycle. Fix same-tab verification state, accessible password confirmation and stalled form requests.
+- [ ] Operator check of real Google consent and Resend delivery using the [manual checklist](CONSOLE_AUTH.md#phase-7c-operator-checklist). Public console access remains disabled.
+
 ## Phase 8: Deployment
-- [ ] Author multi-stage production Dockerfiles for backend and frontend
-- [ ] Harden `docker-compose.yml` (non-root users, healthchecks, secret env injection)
-- [ ] Finalize GitHub Actions build/test workflow and operator deployment runbook
-- **Acceptance Criteria**: Clean `docker compose up --build` boots full stack and passes smoke tests against PostgreSQL; all CI stages (lint, typecheck, Pytest, Vitest, Playwright) pass green.
+
+### Phase 8A: Public landing page
+
+- [x] Add the [Unleak landing page](DESIGN.md#public-landing-page), synthetic gateway walkthrough, guardian feedback, key capabilities, copyable integrations, sign-in and public Quickstart. Check mobile, tablet and desktop layouts, keyboard controls, theme persistence, motion preferences and isolation from workspace traffic.
+
+### Phase 8B: Interactive public demo
+
+- [x] Connect Explore demo to `/demo` and registration. Show deterministic allow, redact and block outcomes with fixed synthetic examples. Verify [limits and isolation](CONSOLE_AUTH.md#anonymous-demo), keyboard operation and responsive layouts.
+
+## Phase 9: Deployment readiness
+
+### Phase 9A: Offline release rehearsal
+
+- [x] Package the public site and private mock gateway in non-root multi-stage images. Add a separate hardened Compose template, model checks, migration gates and a database-aware container probe.
+- [x] Rehearse migrations, backup restoration, production guards and synthetic mock calls. Add CI image and site checks. Document [capacity, budgets, ingress, identity and rollback](DEPLOYMENT.md).
+- [ ] Before public exposure, verify hosted clean builds, advisory scans, production restore and identity controls, DNS, TLS, ingress and actual regional pricing. Deployment requires separate authorization.

@@ -4,7 +4,7 @@
 
 Applications integrating LLMs routinely risk leaking PII, API credentials, and internal context or falling victim to prompt injection. **Unleak** acts as a lightweight, developer-first security gateway between client applications and LLM providers, turning opaque model calls into observable, policy-enforced checkpoints.
 
-The approved public name is Unleak. The current console still displays Sieve. [Phase 7A](CONSOLE_AUTH.md) plans a public landing page, Google sign-in, private workspaces, owner/editor/viewer access, an isolated anonymous demo and optional Resend notifications. Keep the current console local until the release checks pass.
+Unleak includes a public landing page and browser-only demo. The [development console](CONSOLE_AUTH.md) supports Google and optional password sign-in, verified registrations and workspace roles. Invitations and notification preferences remain planned. The production package excludes console access.
 
 ## Target Users
 
@@ -19,7 +19,7 @@ The approved public name is Unleak. The current console still displays Sieve. [P
 - **Request Validation & Forwarding**: OpenAI-compatible `POST /v1/chat/completions` endpoint supporting non-streaming text requests initially; unsupported features (streaming, tool calling, multimodal inputs) are explicitly rejected.
 - **Sensitive Data Detection & Redaction**: PII detection and masking (e.g., emails, phone numbers, names, IDs) prior to forwarding.
 - **Credential Pattern Detection**: Deterministic regex matching for API keys, tokens, private keys, and secrets.
-- **Local Prompt Injection Classifier**: Local ML scoring (starting with a TF-IDF + Logistic Regression baseline; transformer candidates evaluated in Phase 4) for adversarial instruction overrides and jailbreak patterns.
+- **Local prompt injection classifier** uses a pinned quantized Horizon model through ONNX Runtime. The earlier TF-IDF model serves as an evaluation baseline.
 - **Configurable Policies**: Multiple enabled workspace policies evaluated in deterministic order with `block` > `redact` > `allow` precedence.
 - **Response Inspection**: Post-provider output screening for leaked credentials, PII, or policy violations before returning to callers; required detector failures fail closed.
 - **Sanitized Audit Events**: Structured event metadata logging (decision, stage timings, finding categories/counts). No raw prompts, raw responses, sensitive previews, or unkeyed prompt hashes stored by default.

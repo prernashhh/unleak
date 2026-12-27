@@ -2,6 +2,8 @@
 
 ## Architectural Style
 
+Phase 9A adds a [public-only build and private gateway package](DEPLOYMENT.md). The public entry has no workspace router or session bootstrap. The protected gateway checks the packaged Alembic head before startup and again alongside detector readiness in the image probe. Development Compose stays separate.
+
 Unleak is a **modular monolith**: a single deployable FastAPI backend and a single React SPA frontend backed by PostgreSQL. This avoids premature distributed complexity while preserving strict internal module boundaries.
 
 ## Phase 7A plan
@@ -99,26 +101,44 @@ api/ ──► gateway/ ──► detection/
 
 For a usable snapshot, disabled rules are skipped and no match means allow. Attribution includes all matching policies in deterministic order, even when a stronger action wins. Only a redact decision carries matching span findings. The redactor checks bounds against the original messages. `POST /v1/chat/completions` enforces request and response decisions, returning a sanitized `403 policy_blocked` response on block and redacting only applicable spans on redact.
 
+## Detector startup and readiness
+
+FastAPI lifespan initializes one Horizon scanner per worker and sends a synthetic contact through the same content detectors and classifier scoring path used by gateway requests. The content check requires an email finding. The classifier must return one valid score, regardless of its classification. Neither probe runs a policy, writes an audit event or invokes a provider.
+
+The application publishes the scanner only after both probes succeed. A load or probe failure aborts startup. Shutdown clears the scanner before draining its bounded executor. The process-wide PII lock, spaCy memory zone, classifier semaphore and timeout remain in effect during warm-up and requests.
+
+`GET /health` reports liveness. Compose uses `GET /ready`, which returns 200 after successful initialization and 503 when the scanner is unpublished. During startup the server may not yet accept connections. Readiness is a lifecycle check. It does not perform inference or check PostgreSQL, provider availability or current capacity. Runtime detector failures still stop processing.
+
+## Inspection capacity
+
+Chat and Playground share one admission limit per application worker. Up to four requests run concurrently. At most twelve more wait for up to one second before authentication or database checkout. Overflow returns a fixed `503 gateway_busy` without reading the payload, contacting a provider or assigning the failure to an unverified workspace. These rejections are outside dashboard totals. Admitted calls still require their normal authentication, policies and audit path. The request body has a ten-second read deadline (`408 request_timeout`) in addition to the byte limit.
+
+The gate keeps these routes below the SQLAlchemy pool ceiling. Authentication can hold a connection through body reading and inspection. Gateway reservation commits before forwarding, so no connection is held during provider inference. The session dependency closes connections on completion or failure. Admission covers dependency cleanup. Health and readiness use async handlers with no database or synchronous worker requirement. Shutdown drains inference workers and disposes the database engine off the event loop.
+
+See [local benchmark results](PERFORMANCE.md) for the measured workload and limits.
+
 ## Required injection inspection
 
 Each application process verifies the pinned Horizon tokenizer and quantized ONNX weights, disables truncation, loads one CPU session and runs a readiness probe during startup. A missing, altered or unusable model prevents startup. There is no fallback classifier. Each inference uses one intra-op and one inter-op thread. No repository code is loaded.
 
 The classifier accepts 3–2,048 tokens including special tokens and at most 16,384 characters per message. A class-1 probability ≥0.5 yields a high-severity `PROMPT_INJECTION` finding with detector ID, confidence and message index. It has no matched text or character span. The tuple lives on `request.state.threat_findings` until request completion. A positive classification alone does not block or redact content.
 
-`SIEVE_INJECTION_CONCURRENCY` defaults to one request per process (range 1–4). Excess work fails immediately. `SIEVE_INJECTION_TIMEOUT_SECONDS` defaults to five seconds across the request's entire classifier pass. The application returns a sanitized 503 before provider invocation on overload, unsupported classifier input, timeout or inference failure. Native inference can outlive a cancelled or timed-out await. Its slot remains occupied until the worker finishes. Shutdown drains workers off the event loop.
+`SIEVE_INJECTION_CONCURRENCY` defaults to one request per process (range 1–4). Admitted requests wait asynchronously for a classifier turn within the existing `SIEVE_INJECTION_TIMEOUT_SECONDS` deadline (default five seconds including inference). A separate native slot check prevents executor backlog. Native inference can outlive a cancelled or timed-out await. Its slot remains occupied until the worker finishes. A missing native slot, unsupported input, timeout or failed inference returns a sanitized 503 before forwarding.
 
 ## Local PII detection
 
-`PIIDetector` is registered as `pii` for English inspection. The process loads one [locked English model](../README.md#local-english-pii-model) on first use. A lock serializes access to the shared spaCy memory zone. Presidio decision tracing and context enhancement are disabled to keep message text out of logs. Loading or inference errors raise `InspectionFailed`.
+`PIIDetector` is registered as `pii` for English inspection. Startup populates the process cache with one Presidio analyzer and [locked English model](../README.md#local-english-pii-model). A lock serializes access to the shared spaCy memory zone. Presidio decision tracing and context enhancement are disabled to keep message text out of logs. Loading or inference errors raise `InspectionFailed`.
 
 | Category | Signal and limitations |
 | --- | --- |
-| `PERSON`, `LOCATION` | Small English spaCy NER model. Short, ambiguous, unfamiliar or multilingual names may be missed or mislabeled. |
+| `PERSON`, `LOCATION` | Small English spaCy NER model with [local context checks](PROTECTION_EVALUATION.md#phase-7b2-technical-context). Short, ambiguous, unfamiliar or multilingual names may be missed or mislabeled. |
 | `EMAIL_ADDRESS` | Local Presidio recognizer for common dotted domains. No DNS or public suffix lookup. Unusual quoted addresses can be missed. |
 | `PHONE_NUMBER` | Presidio phone recognizer with default regions. Country codes help disambiguate local numbers. Numeric identifiers may match. |
 | `CREDIT_CARD` | Local 13–19 digit candidates with optional spaces or hyphens and Presidio Luhn validation. A valid checksum does not prove issuance. |
 
 Findings preserve message-relative character spans and recognizer scores, including distinct overlapping categories. Scores are heuristic. Synthetic fixtures check specific examples and do not establish real-world recall.
+
+For person and location findings, the detector checks each exact product span against nearby technical usage or a complete technology enumeration. It preserves ambiguous findings without that evidence. Explicit personal aliases, contact cues and geographic references can recover or reclassify a span. These checks run inside the existing inspection failure boundary on both requests and responses. They neither bypass structured identifiers nor change policy thresholds. No context, matched text or new audit fields are stored.
 
 ## Credential patterns
 

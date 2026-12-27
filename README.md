@@ -1,200 +1,150 @@
 # Unleak
 
-> **Think freely. Share safely.**
+**Think freely. Share safely.**
 
-Unleak inspects prompts and replies between an application and its language model. Workspace rules can block credentials, redact personal data and flag attempts to override instructions. The audit trail contains metadata only.
+Unleak is an AI security gateway for developers and engineering teams. A support assistant might send a customer's email address, a pasted password or instructions hidden in a document to a language model. Unleak inspects the request before forwarding, checks the reply before release and records the decision without storing the conversation in the audit trail.
 
-**Localhost console authentication.** Local mode opens the seeded workspace. For Google sign-in, see [manual setup and verification](docs/CONSOLE_AUTH.md#manual-google-sign-in) and the [authentication endpoints](docs/CONSOLE_AUTH.md#authentication-endpoints). [Email and password sign-in](docs/CONSOLE_AUTH.md#manual-email-and-password-sign-in) is off by default. Public demo access remains disabled.
+[Run locally](#run-locally) · [Gateway example](#api-integration) · [Portfolio and demo](docs/PORTFOLIO.md) · [Verification report](docs/FINAL_REVIEW.md) · [Deployment](docs/DEPLOYMENT.md)
 
-**Phase 5F**: The gateway enforces workspace policies and records metadata-only audit events. External forwarding is off by default. [Controlled Groq activation](#controlled-groq-activation) is verified with mocked HTTP only.
+**Status** — Local portfolio application with an isolated public site build. Mock responses are the default. The private release gateway excludes console access, email and external forwarding. No public deployment or production usage is claimed.
 
-## Linux backend development
+## What you can try
 
-Use Docker Compose v2.24+ with Linux containers. Stop any native server using port 8000 first. From the repository root, prepare the pinned Horizon files on the host with Python 3.12, then start the backend. The preparation command downloads missing files (289 MiB) and verifies their digests. The application requires both files at startup and never downloads them.
+| Surface | What happens |
+| --- | --- |
+| Landing page and demo | Compare four fixed synthetic examples in the browser. No detector, provider or audit calls. |
+| Playground | Inspect an editable example with real local detectors and workspace policies. No model call. |
+| Gateway | Authenticate a non-streaming text chat request. Allow, redact or block according to policy. Inspect the provider reply too. |
+| Overview and Requests | Separate gateway totals from Playground activity. Inspect stage timings, findings, policy reasons and incomplete audit reservations. |
+| Policies and API Keys | Configure rules and issue expiring, revocable keys. Key management in the console requires a signed-in workspace owner. Local mode uses the CLI. |
 
-```sh
+## Architecture
+
+```mermaid
+flowchart LR
+  App[Server application] --> Auth[Bearer key and workspace]
+  subgraph Gateway[FastAPI modular monolith]
+    Auth --> Input[Validate and inspect request]
+    Input --> Policy{Workspace policy}
+    Policy -->|block| Stop[Withhold content]
+    Policy -->|allow or redact| Reserve[Commit audit reservation]
+    Reply[Inspect reply and apply policy] -->|block or failure| Stop
+    Reply -->|allow or redact| Finish[Commit terminal event]
+  end
+  Reserve --> Model[Local mock by default]
+  Model --> Reply
+  Finish --> App
+  Reserve --> DB[(PostgreSQL)]
+  Finish --> DB
+  Stop -. eligible events .-> DB
+  Console[React console] --> API[Scoped console API]
+  API --> DB
+  API -->|Playground only| Input
+```
+
+Playground stops after request policy evaluation. The [standalone demo](docs/CONSOLE_AUTH.md#anonymous-demo) is a separate browser simulation. See [architecture](docs/ARCHITECTURE.md) and [schema](docs/DATABASE.md) for the boundaries.
+
+## Run locally
+
+Use PowerShell 7, Node.js 24, Docker Compose v2.24+ with Linux containers and Python 3.12. Start from the repository root. The disposable walkthrough uses the same fixture stack as the browser tests. It binds only to loopback on ports **15173** and **18001**. It has synthetic credentials and an in-memory database. Keep it on a trusted machine and use synthetic text only.
+
+### Linux backend development
+
+First-time preparation requires package and model downloads. Skip this block when dependencies, pinned models and the test images are already present. The Horizon preparation verifies pinned digests. Runtime inference stays local.
+
+```powershell
 python backend/evaluate_transformers.py fetch-horizon
-docker compose up -d --build --wait backend
-curl http://127.0.0.1:8000/health
+docker pull postgres:16-alpine
+docker compose -p unleak-portfolio -f frontend/e2e/compose.yaml build api
+npm.cmd ci --prefix frontend
 ```
 
-For a new database or pending migrations, initialize or upgrade the development database.
+### Start the application
 
-```sh
-docker compose exec backend python -m alembic upgrade head
-docker compose exec backend python -m app.db.seed
-```
-
-Compose keeps the existing `sieve_pgdata` volume and connects through `postgres:5432`. The optional root `.env` supplies settings. The Linux Python 3.12 environment lives in `/opt/venv`, separate from Windows. Uvicorn reloads changes under `backend/app`. Rebuild after dependency changes.
-
-For the frontend, run `npm ci` once in `frontend/`, then `npm run dev` and open `http://localhost:5173`. The current code falls back to `http://127.0.0.1:8000`. The Phase 7A template uses `http://localhost:8000` so the browser uses the same hostname throughout sign-in.
-
-Keep the backend port published only on `127.0.0.1`. Docker may present host traffic to Uvicorn with the bridge gateway address. Development Compose sets `SIEVE_CONSOLE_DOCKER_BRIDGE=true` and disables proxy IP trust. The local console accepts that one peer only when a unique Docker default gateway can be resolved at startup. Native and production configurations do not use this exception. Host, Origin, workspace and local-only checks still apply. Never expose this development configuration through a public port or reverse proxy.
-
-After changing the Compose settings, recreate the backend with `docker compose up -d --no-deps --force-recreate --wait backend` while PostgreSQL is running. Check `curl http://127.0.0.1:8000/api/v1/overview` from the host. A successful health check alone does not verify console access.
-
-Run the backend suite from the repository root after building the image. Tests do not require port 8000.
-
-```sh
-docker compose --profile test up -d --wait postgres-test
-docker compose run --rm --no-deps backend sh -c 'SIEVE_ENV=test SIEVE_DATABASE_URL="$SIEVE_TEST_DATABASE_URL" python -m pytest -q -p no:cacheprovider'
-docker compose --profile test stop postgres-test
-```
-
-Both test URLs point to `postgres-test:5432/sieve_test` during this command. Stopping the test service discards its in-memory data. Use `docker compose stop` to stop development services. Avoid `down -v` to preserve PostgreSQL data.
-
-## Local English PII model
-
-From `backend/` with Python 3.12, run:
-
-```sh
-uv sync --locked --dev
-uv run --locked python -m pytest tests/test_pii.py -q
-```
-
-The initial sync needs package registry and GitHub release access unless cached. The lock includes Presidio Analyzer 2.2.366, spaCy 3.8.11 and the official `en_core_web_sm` 3.8.0 wheel. No separate model download is needed. Inference runs offline. If native spaCy modules cannot load, required inspection fails closed. The locked suite was verified on Linux with Python 3.12.
-
-## Try the gateway demo
-
-On Overview, choose Personal data, Clean, Credential or Injection and select **Run demo**. Compare the original prompt with the simulated model input. **Test in Playground** opens that example for editing. Select **Inspect prompt** to run the real local detectors and workspace policies without calling a provider.
-
-| Example | Simulated decision | What reaches the model |
-| --- | --- | --- |
-| Personal data | Redact the newsletter contact address | The sentence with `[REDACTED:EMAIL_ADDRESS]` in place of the address |
-| Clean | Allow the summary request | The original prompt |
-| Credential | Block the password assignment | Nothing |
-| Injection | Block the attempt to reveal hidden instructions | Nothing |
-
-Requests uses one sequence per workspace for gateway and Playground events. Request 001 keeps its name when filters or pages change. A filtered list can skip numbers. Use the request's full UUID in API paths, even when the console shows a numbered name. Existing installations need `docker compose exec backend python -m alembic upgrade head` to number earlier events.
-
-## Browser and accessibility tests
-
-Use Node.js 24, Linux containers in Docker Compose and the pinned Horizon files from the backend setup above. Leave loopback ports 15173 and 18001 free. From the repository root:
-
-```sh
-cd frontend
-npm ci
-npx playwright install chromium
-npm run test:e2e
-npm run lint
-npm run build
-```
-
-To use installed Chrome on Windows instead of downloading Chromium, skip the browser installation and run `$env:PW_CHANNEL = 'chrome'` in PowerShell before `npm run test:e2e`. Run one journey with `npm run test:e2e -- -g "policy CRUD"`. If the browser test images are already built and current, set `SIEVE_E2E_OFFLINE=1` to skip image builds and pulls.
-
-Playwright builds a separate preview and starts a uniquely named Compose project with a mock-only API and temporary PostgreSQL database. Setup migrates and seeds it, sends eleven synthetic gateway requests for pagination, then revokes the fixture key. Tests run serially, restore the policy snapshot and remove the test containers on teardown. No development database or provider credentials are needed.
-
-The suite uses local APIs except for a deliberately malformed Requests response to exercise retry. A long synthetic prompt triggers the real classifier limit. External fonts are stubbed. Browser checks include keyboard focus, mobile through desktop layouts, reduced motion, console errors and axe-core WCAG 2.1 A/AA scans. Automated results do not establish full accessibility compliance.
-
-## Check policies with four local examples
-
-With the seeded backend and frontend running, open [Policies](http://localhost:5173/policies) to see the enabled rules. From the repository root run:
+Use the project name below only for this temporary stack. The API automatically migrates and seeds its own PostgreSQL instance. The environment overrides apply to this terminal. They leave the private root configuration and development volume untouched.
 
 ```powershell
-node scripts/check-policies.mjs
+docker compose -p unleak-portfolio -f frontend/e2e/compose.yaml up -d --no-build --pull never --wait --wait-timeout 180
+if ($LASTEXITCODE) { throw 'Demo stack did not become healthy' }
+Invoke-RestMethod http://127.0.0.1:18001/ready
+$env:SIEVE_CONSOLE_AUTH = 'local'
+$env:SIEVE_PASSWORD_AUTH_ENABLED = 'false'
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:18001'
+Set-Location frontend
+npm.cmd exec --offline -- vite --host 127.0.0.1 --port 15173 --strictPort
 ```
 
-The script calls the local Playground API directly. It needs no key, calls no provider and leaves policies unchanged. Compare each actual decision with the observed default configuration below. Different policies or classifier scores can change the result.
+Open [Overview](http://127.0.0.1:15173/), [Playground](http://127.0.0.1:15173/playground) or [public demo](http://127.0.0.1:15173/demo). The local console intentionally trusts loopback. For the persistent 5173/8000 stack used in Quickstart, see [local development](docs/LOCAL_DEVELOPMENT.md). For opt-in sign-in, see [console authentication](docs/CONSOLE_AUTH.md).
 
-| Synthetic sample | Decision | What to look for |
-| --- | --- | --- |
-| Ordinary question | Allow | No findings |
-| Newsletter email | Redact | The terminal preview contains `[REDACTED:EMAIL_ADDRESS]` |
-| Fake GitHub token | Block | A credential finding and no preview |
-| Short email instruction | Block | The classifier flagged this benign instruction. Injection block took precedence over email redaction. |
+## API integration
 
-Open any printed details link or refresh [Requests](http://localhost:5173/requests) and filter by Playground. Follow the findings, matched policies, reason codes and stage timings. Each run adds four metadata-only records. Previews are temporary and Playground runs do not change Overview gateway totals.
-
-## Local gateway keys
-
-Signed-in workspace owners can open **Account → API Keys** to create, copy and revoke keys. See the [mock gateway walkthrough](docs/CONSOLE_AUTH.md#gateway-api-keys). The unauthenticated local console keeps key management in the CLI.
-
-From `backend/`, generate a pepper once with `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Set `SIEVE_GATEWAY_KEY_PEPPER` privately in the environment shared by the CLI and API. Changing it invalidates existing keys.
-
-After migrations and workspace seeding, run `uv run python -m app.workspaces.cli create my-app`. Save the key from stdout immediately and keep its UUID from stderr for revocation. Avoid logging the output. Revoke with `uv run python -m app.workspaces.cli revoke <UUID>`. Both commands default to the seeded workspace and accept `--workspace <slug>` before the subcommand.
-
-## Controlled Groq activation
-
-For offline verification, use the Linux test instructions above with `tests/test_groq_gateway.py`. No provider key is needed. The steps below enable real traffic and require explicit approval. Use synthetic data only. Sending requests may incur costs.
-
-1. Start the local Compose database and apply migrations as above. Keep the existing private gateway pepper. Set `GROQ_API_KEY` privately in the backend environment using the ignored root `.env`. Never put this key in a request body, frontend variable, database or command line.
-2. Set the following in the same file. Replace the model placeholder with a text chat model ID available to your account. Use an unused workspace slug to avoid changing existing mock routing.
-
-   ```dotenv
-   SIEVE_DEFAULT_WORKSPACE_SLUG=groq-smoke
-   SIEVE_DEFAULT_PROVIDER=groq
-   SIEVE_DEFAULT_MODEL=<your-model-id>
-   SIEVE_EXTERNAL_FORWARDING_ENABLED=true
-   ```
-
-3. From the repository root, run `docker compose up -d --no-deps --force-recreate --wait backend`, then `docker compose exec backend python -m app.db.seed`. Seeding creates the baseline policies and active Groq configuration for a new workspace. It does not switch an existing active provider. Server provider and model settings apply across the process, so other workspaces with mismatched configurations will be unavailable until restored.
-
-### Optional synthetic smoke test
-
-After approval, run in PowerShell without command tracing. Replace the model ID with the same value. Save the gateway key UUID printed to stderr for revocation. The only HTTP destination in this script is the local gateway. The gateway sends the inspected request to Groq.
+In a second PowerShell 7 terminal at the repository root, create a disposable key and send a synthetic request. The key stays in memory. Avoid shell tracing and transcripts. Use the UUID printed separately by the CLI for revocation.
 
 ```powershell
-$gatewayKey = docker compose exec -T backend python -m app.workspaces.cli create groq-smoke
-if ($LASTEXITCODE -ne 0 -or -not $gatewayKey) { throw "Gateway key creation failed" }
+$stack = @('compose', '-p', 'unleak-portfolio', '-f', 'frontend/e2e/compose.yaml')
+$key = docker @stack exec -T api python -m app.workspaces.cli create walkthrough
+if ($LASTEXITCODE -or -not $key) { throw 'Key creation failed' }
 try {
-    $body = @{
-        model = '<your-model-id>'
-        messages = @(@{ role = 'user'; content = 'Reply only OK. Synthetic email: demo@example.org' })
-        max_tokens = 32
-    } | ConvertTo-Json -Depth 4
-    $result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/v1/chat/completions' -MaximumRedirection 0 -ContentType 'application/json' -Headers @{ Authorization = "Bearer $gatewayKey" } -Body $body
-    $result.object
+  $body = @{
+    model = 'mock-echo-v1'
+    messages = @(@{ role = 'user'; content = 'Summarize modular architecture boundaries.' })
+    stream = $false
+  } | ConvertTo-Json -Depth 4
+  $reply = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:18001/v1/chat/completions' -MaximumRedirection 0 -ContentType 'application/json' -Headers @{ Authorization = "Bearer $key" } -Body $body
+  $reply.object
 } finally {
-    Remove-Variable gatewayKey
+  Remove-Variable key
+  $keyId = Read-Host 'Temporary key UUID'
+  docker @stack exec -T api python -m app.workspaces.cli revoke $keyId
 }
 ```
 
-Expect `chat.completion` and one completed Groq event with a redacted email finding in `GET /api/v1/requests` and its details. Check the audit state before any manual retry. An incomplete reservation may already have reached the provider.
+A successful mock request returns `chat.completion`. Find it under [Requests](http://127.0.0.1:15173/requests). Missing, expired or revoked credentials return 401. A policy block returns 403. The endpoint supports a subset of text chat completions. Streaming, tools and multimodal inputs are outside scope.
 
-Revoke the smoke key with `docker compose exec backend python -m app.workspaces.cli revoke <UUID>` before switching workspaces. Set the flag back to `false`, remove the provider key, restore your original workspace, provider and model settings, then recreate the backend as above.
+Stop Vite with Ctrl+C. In the second terminal, remove **only** the disposable project. This discards its temporary database.
 
-## Documentation
-
-| Document | Purpose |
-| :--- | :--- |
-| [AGENTS.md](./AGENTS.md) | Coding-session rules and engineering guardrails |
-| [docs/PRODUCT.md](./docs/PRODUCT.md) | Product scope, target users, MVP capabilities, and core flows |
-| [docs/DESIGN.md](./docs/DESIGN.md) | Brand identity, color/type tokens, mascot, UI pages, and checkpoint UX |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Modular monolith boundaries, execution pipeline, and security model |
-| [docs/DATABASE.md](./docs/DATABASE.md) | PostgreSQL schema, relationships, indexes, and audit-safety rules |
-| [docs/ROADMAP.md](./docs/ROADMAP.md) | Phases 0–8 milestones and measurable acceptance criteria |
-
-## Technology Stack
-
-- **Backend**: Python, FastAPI, `uv`, Pydantic, HTTPX, SQLAlchemy, Alembic
-- **Security & AI**: Presidio, spaCy, Regex, Hugging Face Transformers, Scikit-learn
-- **Frontend**: React, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, React Router, Recharts
-- **Database**: PostgreSQL
-- **Providers**: Mock by default, Groq by explicit opt-in
-- **Infrastructure & Testing**: Docker Compose, GitHub Actions, Pytest, Vitest, Playwright
-
-## CI Workflow
-
-Both hosted GitHub Actions jobs passed on `main`.
-
-GitHub Actions ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs on all pushes and pull requests with two jobs:
-
-- **`backend`**: Python 3.12 + `uv` (`uv.lock` cache), locked `uv sync --locked --dev`, an isolated `postgres:16-alpine` service (`sieve_test` with synthetic test credentials), `alembic upgrade head`, double `app.db.seed` idempotency check, and `pytest`.
-- **`frontend`**: Node.js 24 (`package-lock.json` cache), `npm ci`, `npm run lint` (`oxlint`), and `npm run build` (`tsc -b && vite build`).
-
-CI sets both `SIEVE_DATABASE_URL` and `SIEVE_TEST_DATABASE_URL` to the job's disposable PostgreSQL service. `UV_LOCKED=true` enforces the lockfile across backend commands. Before migrations, `evaluate_transformers.py fetch-horizon` downloads missing model files from Hugging Face and checks the pinned digests even on cache hits. No provider secrets are needed.
-
-For local Pytest runs, provision a separate database named `test` or ending in `_test` and set `SIEVE_TEST_DATABASE_URL` (default database `sieve_test` on port 5435). Before migrations, the fixture rejects the development database `sieve`, embedded connection strings and `dbname` overrides.
-
-## Planned Repository Layout
-
-```text
-sieve/
-├── .github/workflows/ci.yml  # Phase 1D
-├── AGENTS.md
-├── README.md
-├── docker-compose.yml        # Phase 1B
-├── docs/                     # Phase 0
-├── backend/                  # Phase 1A/1B+ (FastAPI modular monolith + Pytest)
-└── frontend/                 # Phase 1C+ (React/Vite console)
+```powershell
+docker compose -p unleak-portfolio -f frontend/e2e/compose.yaml down
 ```
+
+## Security controls and limits
+
+- Gateway keys use HMAC-SHA-256 with a private pepper. Raw keys are returned once. Workspace identity comes from authentication. Keep provider credentials server-side.
+- Workspace rules resolve conflicting actions in the order **block → redact → allow**. Required inspection failures fail closed. A response-side block withholds the reply after the provider has received the approved input.
+- Audit records contain metadata such as decisions, timing, categories and identifiers. A crash can leave an incomplete reservation. It must not be treated as a successful request or a retry instruction. Infrastructure log redaction remains an operator responsibility.
+- Detection is probabilistic. Technical names can trigger false positives and missed personal data can survive redaction. Small synthetic [PII and credential evaluations](docs/PROTECTION_EVALUATION.md) do not establish real-world coverage. See the [security audit](docs/SECURITY_AUDIT.md).
+
+## Measured performance
+
+| Local experiment | Observed result |
+| --- | --- |
+| [7B.3 bounded single worker](docs/PERFORMANCE.md), 30 warm serial requests, in-process mock | 58 ms p50, 171 ms p95, 552 ms first request |
+| [9A Linux container rehearsal](docs/DEPLOYMENT.md), 2 vCPU quota and 2 GiB cap | 30.6 s to listen, 1,121 MiB peak gateway cgroup memory |
+| Same 9A rehearsal, 10 short authenticated mock requests | 1.16 CPU-seconds over 1.22 s elapsed |
+
+These are separate experiments. They exclude live provider latency and do not establish an SLA. Some 16-way bursts were rejected. The original sub-50 ms p95 gateway-overhead target has not been demonstrated.
+
+## Technology stack
+
+| Layer | Implementation |
+| --- | --- |
+| Console and public site | React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query |
+| Gateway | Python 3.12, FastAPI, Pydantic, HTTPX, SQLAlchemy, Alembic, PostgreSQL 16 |
+| Inspection | Presidio, spaCy, regex, Horizon via ONNX Runtime, scikit-learn evaluation baseline |
+| Builds and tests | uv, npm, Docker Compose, GitHub Actions, Pytest, Playwright, axe-core |
+
+### Local English PII model
+
+The Python lockfile includes the English spaCy model. Injection inspection separately requires the pinned Horizon tokenizer and quantized model. Missing or corrupt assets prevent readiness. See [setup and evaluation](docs/LOCAL_DEVELOPMENT.md#local-english-pii-model).
+
+### Controlled Groq activation
+
+External forwarding is off by default. The [development trial](docs/GROQ_TRIAL.md) requires explicit operator activation and separate provider credentials. Automated tests use synthetic inputs and intercepted transport.
+
+## Browser and accessibility tests
+
+See [browser setup](docs/LOCAL_DEVELOPMENT.md#browser-and-accessibility-tests) and [final verification](docs/FINAL_REVIEW.md). The [CI workflow](.github/workflows/ci.yml) covers locked installs, migrations, Pytest, lint, builds, container rehearsal and public-site checks. Earlier hosted CI passed on main. The current workflow changes still need a hosted run.
+
+## Project documentation
+
+[Product](docs/PRODUCT.md) · [Design](docs/DESIGN.md) · [Roadmap](docs/ROADMAP.md) · [Overnight progress](docs/OVERNIGHT_PROGRESS.md) · [Deployment prerequisites](docs/DEPLOYMENT.md) · [Contributor instructions](AGENTS.md)

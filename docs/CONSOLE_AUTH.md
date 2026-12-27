@@ -128,6 +128,14 @@ In authenticated console mode, only the selected workspace's owner can use these
 
 ## Local verification
 
+### Phase 7C operator checklist
+
+Use an isolated development installation, a private window and two different addresses you control. Keep the gateway on mock and external forwarding off. Production intentionally has no console. Only the following manual checks contact providers.
+
+1. **Google** — Follow [Google setup](#manual-google-sign-in) with the registered callback `http://localhost:8000/api/v1/auth/google/callback`. Cancel once, then approve. Check the workspace and email, refresh, sign out and confirm `/requests` requires sign-in.
+2. **Resend** — Follow [path B](#manual-email-and-password-sign-in) with a verified sender. Disable link tracking for verification mail. Register the second address and confirm login fails before verification. Check delivery, open the link, and enter the chosen password. Reopen the same link and confirm another submission fails. Sign in and confirm the workspace is separate.
+3. Repeat registration and check for the same generic screen without another usable link. Sign out, restore the previous local configuration and restart the services. Record only outcomes. Keep links, credentials and cookies private.
+
 ### Manual Google sign-in
 
 Open [Sign in](http://localhost:5173/sign-in). Google handles both registration and returning users. If the page explains local mode, follow the setup below. An existing valid session goes straight to Overview. Use **Sign out** in the header to change accounts.
@@ -166,7 +174,7 @@ Set-Location frontend
 npm.cmd run dev
 ```
 
-Read links at [the test outbox](http://localhost:8000/__test__/outbox). Google sign-in cannot complete on this stack. Afterwards stop Vite with Ctrl+C, then:
+Read links at [the test outbox](http://localhost:8000/__test__/outbox). Skip Google in this manual setup. Only the automated browser supplies the synthetic callback. Afterwards stop Vite with Ctrl+C, then:
 
 ```powershell
 Set-Location D:\sieve
@@ -198,7 +206,14 @@ A failed send only logs the provider status: `docker compose logs backend | Sele
 6. Enter a wrong password 11 times. The 11th attempt is refused for up to 15 minutes.
 7. Path B only: **Sign in with Google** still works for a Google account. Using Google with the address of a password account is refused with a message to use the password.
 
-The automated version of path A is `npx playwright test --config playwright.fullstack.config.ts` from `frontend/`. It needs ports 15175 and 18000 and leaves 8000 and 5173 alone.
+For offline automation from `frontend/`, use installed Chrome, cached `sieve-browser-backend:local` and `postgres:16-alpine` images and free ports 15175 and 18000. The harness replaces mail delivery with an in-memory outbox and Google token and key endpoints with a signed local fixture. The browser resumes the callback using the synthetic authorization nonce. The real API checks the signature, nonce, state and session. No live consent or delivery is tested.
+
+```powershell
+$env:PW_CHANNEL='chrome'
+$env:SIEVE_E2E_OFFLINE='1'
+$env:AUTH_API_PORT='18000'
+npm.cmd exec --offline -- playwright test --config playwright.fullstack.config.ts
+```
 
 ### Authentication endpoints
 
@@ -249,7 +264,7 @@ if ($result -ne 0) { throw 'Backend tests failed' }
 
 ## Sign-in and session lifecycle
 
-Authlib handles authorization and PKCE exchange. Its JOSE dependency verifies RS256 signatures against Google's fixed key endpoint. The local start budget is 30 attempts per process per 15 minutes. Shared rate limits, cleanup, production cookies and client-side cache clearing remain pending.
+Authlib handles authorization and PKCE exchange. Its JOSE dependency verifies RS256 signatures against Google's fixed key endpoint. OAuth starts have a rolling process limit and a shared PostgreSQL fixed-window limit, each 30 attempts per 15 minutes. Production omits console routes entirely. Cleanup, production cookies and client-side cache clearing remain pending.
 
 1. A user chooses **Sign in with Google**. FastAPI accepts a top-level form POST to `/api/v1/auth/google/start` with an exact frontend Origin check. Reject unsolicited starts and rate limit them. Use a maintained OIDC client and fixed Google endpoints. Request only `openid email`. No offline access.
 2. Create independent random state, nonce and PKCE verifier per attempt. Send the S256 challenge. Bind the state to a short-lived host-only HttpOnly SameSite=Lax cookie holding the verifier. Store only keyed digests of state, verifier and nonce in PostgreSQL. Expire after five minutes. A new attempt replaces the prior browser binding. Never send the verifier to React.
@@ -282,6 +297,14 @@ Only a workspace owner may issue a 72-hour invitation or change roles. Protect t
 `POST /v1/chat/completions` still requires a workspace Bearer key. Cookies confer no gateway access. Console routes reject gateway credentials. Show a newly created gateway key once to its owner, never in mail or logs.
 
 ## Anonymous demo
+
+Phase 8B serves `/demo` outside the session boundary. It never requests a principal, workspace, key, policy, audit event, detector or provider. It uses the four fixed Playground samples and their example decisions. Only an allowed input or predefined redaction gets the simulated mock reply `OK`. Blocked requests have no output or reply. No demo results enter registration or gateway metrics.
+
+The demo accepts no typed input, file, URL parameter or custom rule. Inspection accepts only known preset identifiers, with a 128-character ceiling for fixture inputs and outputs. Each run replaces the prior result. The tab stores up to 60 timestamps in session storage for a rolling hour with a one-second minimum interval. Storage-disabled browsers use memory until reload. Visitors can reset client limits. There is no server workload per inspection. Public hosting still needs ingress controls for static traffic.
+
+### Deferred server-backed sandbox proposal
+
+The following design applies only if a future demo needs server resources. No demo session or anonymous workspace endpoint is enabled today.
 
 Enable **Explore demo** explicitly. Issue a short, non-upgradable demo session and an isolated disposable workspace per visitor. Seed synthetic fixtures, restrict inspection to server-selected examples, disable free text, policy changes, key management, invitations, delivery and forwarding. Never access the local seed or a member workspace. Require demo CSRF on inspection. Expire after 30 minutes, delete expired fixtures and cap active sandboxes. Sign-in starts a separate member session without transferring demo data.
 

@@ -76,7 +76,7 @@ For Phase 7A.11, reuse the checkpoint, guardian and existing CSS animations. Kee
 
 ## Public landing page
 
-Reserve `/` for the public page in authenticated mode. Move Overview to `/overview` there. Keep existing local routing until rollout, preserve request deep links and keep Quickstart public. Replace visible branding in navigation, document titles, onboarding, accessible names, API documentation and email templates. Keep the guardian, banner, tagline, theme preference, fonts, palette, keyboard controls, interactions and motion settings.
+In Google mode, `/` and `/quickstart` sit outside the session boundary. Overview lives at `/overview`. Local mode keeps Overview at `/`. Both modes expose the landing preview at `/welcome`. The synthetic demo uses fixed examples in memory, with no gateway, session or workspace requests. Sign-in is a separate action. Keep request deep links and the existing theme preference.
 
 **Check what reaches your AI model.**
 
