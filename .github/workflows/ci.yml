@@ -74,6 +74,14 @@ jobs:
       - name: Run Pytest suite
         run: uv run python -m pytest -v
 
+      - name: Rehearse release images on disposable PostgreSQL
+        working-directory: .
+        timeout-minutes: 20
+        run: |
+          docker build -t unleak-api:ci backend
+          docker build -t unleak-site:ci frontend
+          python3 deploy/smoke.py unleak-api:ci unleak-site:ci
+
   frontend:
     name: Frontend (Lint & Build)
     runs-on: ubuntu-latest
@@ -103,3 +111,10 @@ jobs:
 
       - name: Run TypeScript check and production build
         run: npm run build
+
+      - name: Verify public-only routes, assets and demo
+        env:
+          PW_CHANNEL: chrome
+        run: |
+          npm run build:site
+          npm exec --offline -- playwright test --config playwright.site.config.ts
