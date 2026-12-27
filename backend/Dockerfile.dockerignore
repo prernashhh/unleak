@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!app/
+!alembic/
+!alembic.ini
+!production.py
+!artifacts/horizon/tokenizer.json
+!artifacts/horizon/model_quantized.onnx
+**/__pycache__/
+**/*.pyc
+**/.env*

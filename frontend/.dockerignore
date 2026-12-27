@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!tsconfig*.json
+!vite.config.ts
+!public/
+!src/
+!site.html
+!site.mjs
+!dist-site/
+**/.env*
