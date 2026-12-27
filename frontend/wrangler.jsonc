@@ -1,0 +1,11 @@
+{
+  // Public static site only: no Worker script, bindings, variables or secrets.
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "unleak",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./dist-site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

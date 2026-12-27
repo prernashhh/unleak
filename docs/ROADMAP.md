@@ -227,6 +227,11 @@ See the [final review](FINAL_REVIEW.md) for current evidence and outstanding wor
 
 - [x] Connect Explore demo to `/demo` and registration. Show deterministic allow, redact and block outcomes with fixed synthetic examples. Verify [limits and isolation](CONSOLE_AUTH.md#anonymous-demo), keyboard operation and responsive layouts.
 
+### Phase 8C: Cloudflare static site
+
+- [x] Configure [Workers Static Assets](DEPLOYMENT.md#public-site-on-cloudflare-workers-static-assets) for the public routes, headers and 404s, verified in the local Workers runtime.
+- [ ] Deploy and verify the hosted routes and headers. Requires separate authorization.
+
 ## Phase 9: Deployment readiness
 
 ### Phase 9A: Offline release rehearsal

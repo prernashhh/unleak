@@ -35,6 +35,20 @@ The smoke script requires Docker with Linux cgroup v2. It publishes no ports. It
 
 Both release Dockerfiles now apply distribution security updates during the build (`apt-get upgrade`, `apk upgrade`), so a build needs package mirror access unless those layers are already cached. The earlier `--network none` rehearsal predates this change. Rebuild and rescan for each release so that newer fixes are included. Hosted CI and a clean hosted build remain unverified.
 
+## Public site on Cloudflare Workers Static Assets
+
+[wrangler.jsonc](../frontend/wrangler.jsonc) publishes `dist-site/` to the `unleak` Worker with no Worker script, bindings or secrets. The site build in [vite.config.ts](../frontend/vite.config.ts) writes one HTML file per public route, `_headers` with the same headers as `site.mjs` (keep both in step) and `.assetsignore` to leave `site.html` unpublished. Unknown paths return 404. Trailing-slash and `.html` forms of public routes redirect to the clean route.
+
+| Build setting | Value |
+|---|---|
+| Git repository, production branch | `prernashhh/unleak`, `main` |
+| Root directory | `frontend` |
+| Build command | `npm run build:site` |
+| Deploy command | `npx wrangler deploy` |
+| Build variable | `NODE_VERSION` = `24` |
+
+Do not add runtime variables, secrets or bindings, and leave script injection such as automatic Web Analytics off. HSTS is not set here.
+
 ## Serving and network boundaries
 
 - Serve the non-root site container on its private port 8080 behind an HTTPS edge. Alternatively upload only `frontend/dist-site/` from `npm run build:site` to a static host. Rewrite exactly `/`, `/welcome`, `/demo` and `/quickstart` to `site.html`. Serve local JS, CSS, theme script and favicon with their correct MIME types. Return 404 for private paths and unknown assets. Apply the headers in `frontend/site.mjs` including `connect-src 'none'`. Use the system font fallback until reviewed self-hosted fonts are available.

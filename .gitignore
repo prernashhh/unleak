@@ -21,6 +21,7 @@ build/
 node_modules/
 frontend/dist/
 frontend/dist-site/
+.wrangler/
 .vite/
 coverage/
 playwright-report/
