@@ -1,5 +1,3 @@
-"""One-way replacement of validated, message-relative detection spans."""
-
 from app.detection.schemas import DetectionInput, Finding
 from app.gateway.schemas import ChatMessage
 
@@ -27,7 +25,6 @@ def redact_messages(
     messages: list[ChatMessage] | tuple[ChatMessage, ...],
     findings: list[Finding] | tuple[Finding, ...],
 ) -> list[ChatMessage]:
-    """Apply findings to the exact messages inspected, without mutating them."""
     try:
         if not isinstance(messages, (list, tuple)) or not isinstance(findings, (list, tuple)):
             raise ValueError
@@ -47,7 +44,6 @@ def redact_messages(
 
 
 def redact_content(source: DetectionInput, findings: list[Finding] | tuple[Finding, ...]) -> list[str]:
-    """Apply the same bounds checks to requests and provider output."""
     try:
         spans = [[] for _ in source.messages]
         for item in findings:

@@ -1,5 +1,3 @@
-"""PostgreSQL fixed-window counters shared by every process."""
-
 import hmac
 from datetime import UTC, datetime, timedelta
 from uuid import UUID

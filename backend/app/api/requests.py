@@ -1,5 +1,3 @@
-"""Read-only workspace endpoints for Overview and Requests."""
-
 from typing import Annotated
 from uuid import UUID
 

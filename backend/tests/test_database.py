@@ -1,5 +1,3 @@
-"""Integration tests for PostgreSQL connectivity, schema constraints, and seeding."""
-
 from __future__ import annotations
 
 import uuid
@@ -23,7 +21,6 @@ from app.db.session import check_database_connection
 
 
 def test_database_connectivity_and_schema_tables(test_engine: Engine) -> None:
-    """Isolated test PostgreSQL responds to SELECT 1 and contains all six approved tables."""
     assert check_database_connection(test_engine) is True
     table_names = set(inspect(test_engine).get_table_names())
     assert {
@@ -38,7 +35,6 @@ def test_database_connectivity_and_schema_tables(test_engine: Engine) -> None:
 
 
 def test_default_workspace_seed_is_idempotent(db_session: Session) -> None:
-    """Running seed_default_workspace twice reuses the same local workspace and defaults."""
     settings = Settings(
         default_workspace_name="Local Default",
         default_workspace_slug="local-default",
@@ -57,7 +53,6 @@ def test_default_workspace_seed_is_idempotent(db_session: Session) -> None:
 
 
 def test_workspace_slug_unique_and_fk_constraints(db_session: Session) -> None:
-    """Duplicate workspace slugs and missing workspace_id references are rejected."""
     slug = f"test-ws-{uuid.uuid4().hex[:8]}"
     db_session.add(Workspace(name="Test Workspace 1", slug=slug))
     db_session.flush()
@@ -79,12 +74,10 @@ def test_workspace_slug_unique_and_fk_constraints(db_session: Session) -> None:
 
 
 def test_check_constraints_and_single_active_provider(db_session: Session) -> None:
-    """Schema rejects invalid policy thresholds, event decisions, and dual active providers."""
     ws = Workspace(name="Constraint WS", slug=f"constraint-{uuid.uuid4().hex[:8]}")
     db_session.add(ws)
     db_session.flush()
 
-    # Invalid injection_threshold > 1.0
     db_session.add(
         Policy(
             workspace_id=ws.id,
@@ -96,12 +89,10 @@ def test_check_constraints_and_single_active_provider(db_session: Session) -> No
         db_session.flush()
     db_session.rollback()
 
-    # Re-create ws after rollback
     ws = Workspace(name="Constraint WS 2", slug=f"constraint-{uuid.uuid4().hex[:8]}")
     db_session.add(ws)
     db_session.flush()
 
-    # Two active providers in one workspace violate partial unique index
     db_session.add(
         ProviderConfig(
             workspace_id=ws.id,
@@ -123,7 +114,6 @@ def test_check_constraints_and_single_active_provider(db_session: Session) -> No
         db_session.flush()
     db_session.rollback()
 
-    # Invalid SecurityEvent decision
     ws = Workspace(name="Constraint WS 3", slug=f"constraint-{uuid.uuid4().hex[:8]}")
     db_session.add(ws)
     db_session.flush()
@@ -144,7 +134,6 @@ def test_check_constraints_and_single_active_provider(db_session: Session) -> No
 
 
 def test_metadata_event_and_finding_cascade(db_session: Session) -> None:
-    """Valid metadata event + finding persist and cascade cleanly when workspace deletes."""
     ws = Workspace(name="Cascade WS", slug=f"cascade-{uuid.uuid4().hex[:8]}")
     db_session.add(ws)
     db_session.flush()
@@ -183,7 +172,6 @@ def test_metadata_event_and_finding_cascade(db_session: Session) -> None:
 
 @pytest.mark.parametrize("target", ["sieve", "sieve_test?dbname=sieve", "dbname=sieve application_name=x_test"])
 def test_database_tests_reject_non_test_database(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
-    """Test DB resolver refuses to target the development database."""
     from tests.conftest import resolve_isolated_test_database_url
 
     monkeypatch.setenv(

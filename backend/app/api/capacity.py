@@ -1,5 +1,3 @@
-"""Bound chat and Playground load before authentication checks out a connection."""
-
 import asyncio
 from collections.abc import AsyncIterator
 

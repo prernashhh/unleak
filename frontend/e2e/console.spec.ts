@@ -45,7 +45,6 @@ test.beforeEach(async ({ page, baseURL }) => {
 })
 
 async function audit(page: Page) {
-  // Measure settled colors, not a frame of an entrance animation.
   await page.evaluate(() => Promise.all(document.getAnimations()
     .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
     .map(animation => animation.finished.catch(() => {}))))
@@ -55,8 +54,6 @@ async function audit(page: Page) {
       runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
     })
     let contrastChecked = results.passes.some(rule => rule.id === 'color-contrast')
-    // The modal backdrop can leave axe unable to resolve the guide's background.
-    // Measure its rendered text against the opaque dialog and button surfaces.
     const guide = document.querySelector('dialog[open][aria-labelledby="guide-title"]')
     if (guide) {
       function luminance(color: string) {
@@ -123,7 +120,6 @@ test('onboarding, keyboard focus, Overview demo and gateway activity', async ({ 
   await button(page, 'Credential').click()
   await button(page, 'Run demo').click()
   await expect(page.getByText('Skipped')).toBeVisible()
-  // Measure the displayed decision, not a partially transparent animation frame.
   await expect(page.locator('.demo-label').last()).toHaveCSS('opacity', '1')
   await expect(total).toHaveText('11')
   await page.getByLabel('Recent activity date range').selectOption('1')
@@ -194,7 +190,6 @@ test('Requests pagination, filters, empty state and full-ID navigation', async (
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/page=2/)
   await expect(link).toBeFocused()
-  // Applying a second filter resets pagination, but never the record's identity.
   await page.getByLabel('Decision').selectOption('allow')
   await expect(page.locator('tbody tr')).toHaveCount(10)
   await button(page, 'Next page').click()
@@ -379,7 +374,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
           await expect(page.locator('.checkpoint-step').first()).toHaveCSS('animation-name', 'none')
         }
         await fits(page)
-        // Large screens keep narrow margins instead of a fixed column.
         if (width === 1920) expect((await page.getByRole('main').boundingBox())!.width).toBeGreaterThan(1600)
         const links = await page.locator('a[href]').evaluateAll(nodes => nodes.map(a => a.getAttribute('href')))
         for (const link of links) expect(link).toMatch(/^(#main-content|\/(requests(\/[a-f0-9-]{36})?|policies|playground|quickstart|sign-in)?(\?.*)?)$/)
@@ -478,7 +472,6 @@ test('focus rings use an accent outline with a canvas halo in both themes', asyn
   ] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
     await page.goto('/')
-    // The guide stays dismissed in local storage for the second theme.
     if (colorScheme === 'light') await button(page, 'Dismiss guide').click()
     for (const target of [button(page, 'Run demo'), page.getByRole('link', { name: 'Open Playground' })]) {
       await target.focus()

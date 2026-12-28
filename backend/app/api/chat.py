@@ -1,5 +1,3 @@
-"""Authenticated chat completions with deterministic policy enforcement and audit."""
-
 import asyncio
 from time import perf_counter
 from typing import Any
@@ -48,7 +46,6 @@ BODY_TIMEOUT_SECONDS = 10
 
 
 def _load_workspace_policies(session: Session, workspace_id: UUID) -> list[StoredPolicy]:
-    """Load enabled workspace policies, failing closed on stored configuration errors."""
     try:
         return list_policies(session, workspace_id, enabled_only=True)
     except (ValidationError, ValueError):

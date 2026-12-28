@@ -1,5 +1,3 @@
-"""Phase 5D.1 integration tests for workspace-scoped Policy CRUD API and local-only guards."""
-
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -49,7 +47,6 @@ def seeded_env(db_session, monkeypatch):
 def test_policy_crud_lifecycle_and_deterministic_ordering(seeded_env):
     client, db_session, seeded, _, _ = seeded_env
 
-    # Initial list contains seeded default-baseline
     initial = client.get(POLICIES_PATH)
     assert initial.status_code == 200
     items = TypeAdapter(list[StoredPolicy]).validate_json(initial.text)
@@ -61,7 +58,6 @@ def test_policy_crud_lifecycle_and_deterministic_ordering(seeded_env):
         description=baseline.config.description,
     )
 
-    # Create higher-priority enabled policy and disabled policy
     create_high = client.post(
         POLICIES_PATH,
         json={
@@ -87,22 +83,18 @@ def test_policy_crud_lifecycle_and_deterministic_ordering(seeded_env):
     assert create_disabled.status_code == 201
     draft = StoredPolicy.model_validate_json(create_disabled.text)
 
-    # Deterministic order: priority ASC (draft=1, high=10, baseline=100)
     listed = client.get(POLICIES_PATH)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [str(draft.id), str(high.id), str(baseline.id)]
 
-    # enabled_only filters out draft
     enabled = client.get(f"{POLICIES_PATH}?enabled_only=true")
     assert enabled.status_code == 200
     assert [item["id"] for item in enabled.json()] == [str(high.id), str(baseline.id)]
 
-    # Retrieve single policy
     fetched = client.get(f"{POLICIES_PATH}/{high.id}")
     assert fetched.status_code == 200
     assert StoredPolicy.model_validate_json(fetched.text) == high
 
-    # Partial PATCH preserves untouched rule fields
     patched = client.patch(
         f"{POLICIES_PATH}/{high.id}",
         json={"description": None, "injection": {"threshold": 0.85}},
@@ -113,7 +105,6 @@ def test_policy_crud_lifecycle_and_deterministic_ordering(seeded_env):
     assert patched_obj.config.injection.threshold == 0.85
     assert patched_obj.config.pii.action == "block"
 
-    # Full PUT replacement
     replaced = client.put(
         f"{POLICIES_PATH}/{high.id}",
         json={
@@ -133,19 +124,16 @@ def test_policy_crud_lifecycle_and_deterministic_ordering(seeded_env):
     assert replaced_obj.config.credential.action == "redact"
     assert replaced_obj.config.injection.enabled is False
 
-    # Duplicate name on POST and PUT returns 409
     dup_post = client.post(POLICIES_PATH, json={"name": "default-baseline"})
     assert dup_post.status_code == 409
     dup_put = client.put(f"{POLICIES_PATH}/{high.id}", json={"name": "default-baseline"})
     assert dup_put.status_code == 409
 
-    # Delete non-sole policies succeeds
     assert client.delete(f"{POLICIES_PATH}/{draft.id}").status_code == 204
     assert client.delete(f"{POLICIES_PATH}/{high.id}").status_code == 204
     assert client.get(f"{POLICIES_PATH}/{high.id}").status_code == 404
     assert client.delete(f"{POLICIES_PATH}/{high.id}").status_code == 404
 
-    # Tie-breaker ordering: priority -> created_at -> id
     p1 = StoredPolicy.model_validate_json(client.post(POLICIES_PATH, json={"name": "tie-a", "priority": 5}).text)
     p2 = StoredPolicy.model_validate_json(client.post(POLICIES_PATH, json={"name": "tie-b", "priority": 5}).text)
     row_a = get_policy(db_session, seeded.workspace.id, p1.id)
@@ -263,19 +251,15 @@ def test_prevents_leaving_required_inspection_policies_unusable(seeded_env, monk
     client, _, seeded, gateway_token, _ = seeded_env
     baseline_id = seeded.default_policy.id
 
-    # Cannot delete the sole enabled policy
     delete_last = client.delete(f"{POLICIES_PATH}/{baseline_id}")
     assert delete_last.status_code == 409
 
-    # Cannot disable the sole enabled policy
     disable_last = client.patch(f"{POLICIES_PATH}/{baseline_id}", json={"is_enabled": False})
     assert disable_last.status_code == 409
 
-    # Cannot disable response inspection on the sole response-inspecting policy
     no_resp_inspect = client.patch(f"{POLICIES_PATH}/{baseline_id}", json={"inspect_response": False})
     assert no_resp_inspect.status_code == 409
 
-    # Cannot disable both credential and pii on the sole response-inspecting policy
     no_resp_rules = client.put(
         f"{POLICIES_PATH}/{baseline_id}",
         json={
@@ -287,7 +271,6 @@ def test_prevents_leaving_required_inspection_policies_unusable(seeded_env, monk
     )
     assert no_resp_rules.status_code == 409
 
-    # Gateway remains usable and enforces policy changes made through CRUD
     backup = client.post(
         POLICIES_PATH,
         json={"name": "backup-block-pii", "priority": 50, "pii": {"action": "block"}},
@@ -295,10 +278,8 @@ def test_prevents_leaving_required_inspection_policies_unusable(seeded_env, monk
     assert backup.status_code == 201
     backup_id = backup.json()["id"]
 
-    # Now disabling baseline is allowed because backup covers request + response inspection
     assert client.patch(f"{POLICIES_PATH}/{baseline_id}", json={"is_enabled": False}).status_code == 200
 
-    # Gateway enforces the active backup policy (blocks PII with 403)
     call = AsyncMock(return_value=ChatChoice(index=0, message=AssistantMessage(content="OK"), finish_reason="stop"))
     monkeypatch.setattr(MockProvider, "complete", call)
     chat_resp = client.post(
@@ -309,7 +290,6 @@ def test_prevents_leaving_required_inspection_policies_unusable(seeded_env, monk
     assert chat_resp.status_code == 403
     call.assert_not_awaited()
 
-    # Cannot delete backup while baseline is disabled
     assert client.delete(f"{POLICIES_PATH}/{backup_id}").status_code == 409
 
 
@@ -317,7 +297,6 @@ def test_local_only_and_gateway_key_authorization_guards(seeded_env):
     client, db_session, seeded, gateway_token, settings = seeded_env
     baseline_id = seeded.default_policy.id
 
-    # Ordinary gateway API keys must never grant console management access
     auth_headers = {"Authorization": f"Bearer {gateway_token}"}
     for method, path, body in (
         ("GET", POLICIES_PATH, None),
@@ -331,7 +310,6 @@ def test_local_only_and_gateway_key_authorization_guards(seeded_env):
         assert resp.status_code == 403
         assert resp.json()["error"]["code"] == "console_auth_rejected"
 
-    # Proxy-forwarded headers rejected
     for header in (
         {"X-Forwarded-For": "127.0.0.1"},
         {"Forwarded": "for=127.0.0.1"},
@@ -342,13 +320,11 @@ def test_local_only_and_gateway_key_authorization_guards(seeded_env):
         assert resp.status_code == 403
         assert resp.json()["error"]["code"] == "local_console_only"
 
-    # Non-loopback remote client rejected
     remote_client = TestClient(client.app, client=("203.0.113.10", 51234))
     remote_resp = remote_client.get(POLICIES_PATH)
     assert remote_resp.status_code == 403
     assert remote_resp.json()["error"]["code"] == "local_console_only"
 
-    # Non-local deployment setting without console auth fails closed (503)
     non_local_settings = settings.model_copy(update={"console_local_only": False})
     non_local_app = create_app(non_local_settings)
     non_local_app.dependency_overrides[get_db_session] = lambda: db_session
@@ -361,7 +337,6 @@ def test_local_only_and_gateway_key_authorization_guards(seeded_env):
 def test_workspace_isolation_across_crud_endpoints(seeded_env):
     client, db_session, seeded, _, _ = seeded_env
 
-    # Create a second isolated workspace with its own policy sharing the same name
     other_ws = Workspace(name="Other Workspace", slug=f"other-{uuid4().hex[:8]}")
     db_session.add(other_ws)
     db_session.flush()
@@ -370,12 +345,10 @@ def test_workspace_isolation_across_crud_endpoints(seeded_env):
     ))
     other_policy = create_policy(db_session, other_ws.id, PolicyConfig(name="isolated-rule", priority=5))
 
-    # Local console lists only seeded workspace policies
     listed = client.get(POLICIES_PATH)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [str(seeded.default_policy.id)]
 
-    # Cross-workspace read/update/delete all return 404 and leave other_ws untouched
     assert client.get(f"{POLICIES_PATH}/{other_policy.id}").status_code == 404
     assert client.put(f"{POLICIES_PATH}/{other_policy.id}", json={"name": "tampered"}).status_code == 404
     assert client.patch(f"{POLICIES_PATH}/{other_policy.id}", json={"priority": 99}).status_code == 404
@@ -386,7 +359,6 @@ def test_workspace_isolation_across_crud_endpoints(seeded_env):
     assert still_there.config.name == "isolated-rule"
     assert still_there.config.priority == 5
 
-    # Local workspace can create a policy with the same name as other_ws
     same_name = client.post(POLICIES_PATH, json={"name": "isolated-rule"})
     assert same_name.status_code == 201
     assert same_name.json()["workspace_id"] == str(seeded.workspace.id)

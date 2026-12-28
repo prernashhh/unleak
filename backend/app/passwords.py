@@ -1,5 +1,3 @@
-"""Argon2id password policy and hashing. No routes and no storage."""
-
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -37,7 +35,6 @@ def _blocked() -> frozenset[str]:
 
 
 def password_problem(password: SecretStr) -> str | None:
-    """Return a fixed reason code for an unacceptable new password."""
     value = _normalize(password)
     if len(value) < MIN_LENGTH or not value.strip():
         return "too_short"

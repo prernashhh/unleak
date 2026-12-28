@@ -1,5 +1,3 @@
-"""Opt-in localhost Google sign-in."""
-
 from collections import deque
 from datetime import UTC, datetime, timedelta
 from threading import Lock

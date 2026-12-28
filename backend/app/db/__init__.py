@@ -1,5 +1,3 @@
-"""Database engine, session lifecycle, ORM models, and seeding helpers."""
-
 from app.db.base import Base
 from app.db.models import (
     ApiKey,

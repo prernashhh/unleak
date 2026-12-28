@@ -1,5 +1,3 @@
-"""Local request inspection with no provider or raw-text output path."""
-
 from time import perf_counter
 from typing import Literal
 from uuid import UUID, uuid4

@@ -1,5 +1,3 @@
-"""The development port accepts one Docker gateway peer, never its subnet."""
-
 import sys
 from unittest.mock import Mock
 from uuid import uuid4

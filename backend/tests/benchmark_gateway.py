@@ -1,5 +1,3 @@
-"""Explicit offline benchmark. Run with pytest -s tests/benchmark_gateway.py."""
-
 import asyncio
 from collections import Counter
 from math import ceil

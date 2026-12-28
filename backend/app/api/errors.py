@@ -33,7 +33,6 @@ def invalid_parameters() -> GatewayError:
 
 
 async def _bounded_form(request: Request) -> Request:
-    """Bound actual bytes before FastAPI parses a console JSON body."""
     body = bytearray()
     limit = min(65536, request.app.state.settings.max_request_bytes)
     try:

@@ -1,5 +1,3 @@
-"""Authentication and local-only console guards for API routes."""
-
 import ipaddress
 import re
 import sys
@@ -24,8 +22,6 @@ _LOCAL_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[1-9
 
 
 class ConsoleBoundary:
-    """Validate console authorities before CORS, body parsing and route execution."""
-
     def __init__(self, app: ASGIApp, settings: Settings):
         self.app = app
         self.google = settings.console_auth == "google"

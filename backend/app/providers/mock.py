@@ -1,5 +1,3 @@
-"""Local synthetic completions without prompt reflection or network I/O."""
-
 from app.gateway.schemas import AssistantMessage, ChatChoice, ChatCompletionRequest
 
 

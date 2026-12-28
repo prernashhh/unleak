@@ -1,5 +1,3 @@
-"""Exercise the dependency on a test-only route."""
-
 import sys
 from datetime import UTC, datetime
 from uuid import UUID, uuid4

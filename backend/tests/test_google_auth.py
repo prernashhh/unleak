@@ -1,5 +1,3 @@
-"""Run the real OAuth client against a synthetic Google transport only."""
-
 import base64
 import hashlib
 import socket

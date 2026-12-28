@@ -1,5 +1,3 @@
-"""Phase 5A schema and PostgreSQL workspace boundary checks."""
-
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 

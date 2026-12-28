@@ -1,9 +1,3 @@
-"""Test-only entry point: the real application with mail recorded instead of sent.
-
-Never part of the application package. It serves an outbox that exposes verification links,
-so it runs only against the disposable database in compose.yaml.
-"""
-
 from time import time
 from urllib.parse import parse_qs
 

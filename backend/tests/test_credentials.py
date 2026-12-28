@@ -1,5 +1,3 @@
-"""Synthetic credential shapes only."""
-
 from time import perf_counter
 
 import pytest

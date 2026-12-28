@@ -1,5 +1,3 @@
-"""Fit and select the Phase 4B baseline using only development files."""
-
 import hashlib
 import json
 import platform

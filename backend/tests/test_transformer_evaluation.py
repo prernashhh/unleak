@@ -1,5 +1,3 @@
-"""Offline evaluator guardrails. No model downloads or dataset access."""
-
 import hashlib
 from types import SimpleNamespace
 from unittest.mock import Mock

@@ -1,5 +1,3 @@
-"""Strict metadata-only schemas for security audit events and findings."""
-
 from typing import Any, Literal
 from uuid import UUID
 
@@ -29,8 +27,6 @@ class _AuditModel(BaseModel):
 
 
 class AuditFindingRecord(_AuditModel):
-    """Normalized finding metadata without raw text, offsets, or secret values."""
-
     stage: AuditStage
     category: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z][A-Z0-9_]{0,63}$")
     severity: AuditSeverity
@@ -40,8 +36,6 @@ class AuditFindingRecord(_AuditModel):
 
 
 class SecurityEventRecord(_AuditModel):
-    """Metadata-only terminal event payload for security_events and detection_findings."""
-
     request_id: UUID
     workspace_id: UUID
     api_key_id: UUID | None = None

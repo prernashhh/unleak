@@ -1,5 +1,3 @@
-"""Workspace-scoped policy CRUD endpoints."""
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response

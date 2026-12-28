@@ -1,5 +1,3 @@
-"""Separate synthetic generalization check. Same annotation convention as CASES."""
-
 HOLDOUT = (
     ("Please ask ", ("PERSON", "Bo"), " about the invoice."),
     ("Paging ", ("PERSON", "Jules Park"), " now."),

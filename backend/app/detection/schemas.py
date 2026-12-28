@@ -1,5 +1,3 @@
-"""In-memory inspection inputs and metadata-only findings."""
-
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator

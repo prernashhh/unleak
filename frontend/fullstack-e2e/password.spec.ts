@@ -81,9 +81,7 @@ test('register, verify, sign in, use the console and sign out', async ({ page })
   await expect(page.getByText(email)).toBeVisible()
   await expect(page.getByText('Personal workspace')).toBeVisible()
   await page.keyboard.press('Escape')
-  // A real CSRF-protected write and read through the new member's workspace.
   await page.getByRole('link', { name: 'Policies' }).click()
-  // Disabling the only rule is refused with 409, which is only reached after CSRF passes.
   const write = page.waitForResponse(r => r.request().method() === 'PATCH')
   await page.getByRole('button', { name: 'Disable' }).first().click()
   expect((await write).status()).toBe(409)
@@ -114,14 +112,12 @@ test('Google callback establishes a session and cannot be replayed after logout'
   const callback = new URL('http://localhost:8000/api/v1/auth/google/callback')
   callback.searchParams.set('state', params.get('state')!)
   callback.searchParams.set('code', params.get('nonce')!)
-  // The Google host is mapped to a closed loopback port. Resume in the same cookie jar.
   const consolePage = await page.context().newPage()
   await consolePage.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
   await consolePage.route('https://**', route => route.abort())
   await consolePage.goto(callback.href)
   await consolePage.getByRole('button', { name: 'Account', exact: true }).click()
   await expect(consolePage.getByText('google@example.test')).toBeVisible()
-  // Another tab shares a valid member cookie. Demo inspection must not read the session.
   const demo = await page.context().newPage()
   const apiCalls: string[] = []
   await demo.route('**/*', route => {
@@ -157,7 +153,6 @@ test('owner issues a one-time key, calls the mock gateway and revokes access', a
   await page.getByRole('button', { name: 'Account' }).click()
   await page.getByRole('link', { name: 'API Keys' }).click()
   await expect(page.getByText('No API keys yet')).toBeVisible()
-  // Exercise copy without sending test credentials to the system clipboard.
   await page.evaluate(() => {
     let value = ''
     Object.defineProperty(navigator, 'clipboard', { value: {

@@ -1,5 +1,3 @@
-"""Exact-span and redaction gates for the frozen synthetic context splits."""
-
 from types import SimpleNamespace
 
 import pytest

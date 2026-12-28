@@ -1,5 +1,3 @@
-"""Session and workspace authorization against transactional PostgreSQL fixtures."""
-
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 

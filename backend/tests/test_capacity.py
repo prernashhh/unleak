@@ -1,5 +1,3 @@
-"""Backpressure is shared across inspection routes and never grants access."""
-
 import asyncio
 from unittest.mock import Mock
 

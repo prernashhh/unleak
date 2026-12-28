@@ -1,5 +1,3 @@
-"""Synthetic development split. Tuples inside messages mark exact sensitive spans."""
-
 TECHNICAL = (
     ("React, FastAPI, PostgreSQL, Docker and Redis.",),
     ("Use Python, Java, Go and Rust.",),

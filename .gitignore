@@ -1,9 +1,7 @@
-# Environment
 .env
 .env.*
 !.env.example
 
-# Python
 backend/datasets/injection/prepared/
 backend/artifacts/
 __pycache__/
@@ -17,7 +15,6 @@ __pycache__/
 dist/
 build/
 
-# Frontend (Phase 1+)
 node_modules/
 frontend/dist/
 frontend/dist-site/
@@ -27,6 +24,5 @@ coverage/
 playwright-report/
 test-results/
 
-# OS / Editor
 .DS_Store
 Thumbs.db

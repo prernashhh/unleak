@@ -1,4 +1,3 @@
-"""Offline image rehearsal. Only disposable PostgreSQL, no host ports or bind mounts."""
 import secrets
 import subprocess
 import sys

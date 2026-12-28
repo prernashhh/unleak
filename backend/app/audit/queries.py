@@ -1,5 +1,3 @@
-"""Workspace-scoped read models for the local console."""
-
 from datetime import datetime
 from typing import Literal, get_args
 from uuid import UUID

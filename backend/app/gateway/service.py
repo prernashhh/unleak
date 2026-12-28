@@ -1,5 +1,3 @@
-"""Workspace-scoped routing and chat completion assembly."""
-
 import asyncio
 from time import time
 from uuid import UUID, uuid4

@@ -1,5 +1,3 @@
-"""Fixed-endpoint Groq adapter with one-shot dispatch after audit reservation."""
-
 import json
 import re
 

@@ -1,5 +1,3 @@
-"""Idempotent local default workspace seed for Sieve."""
-
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -16,8 +14,6 @@ DEFAULT_POLICY_NAME = "default-baseline"
 
 @dataclass(frozen=True)
 class SeedResult:
-    """Summary of objects ensured by the seed operation."""
-
     workspace: Workspace
     provider_config: ProviderConfig
     default_policy: Policy
@@ -30,7 +26,6 @@ def seed_default_workspace(
     session: Session,
     settings: Settings | None = None,
 ) -> SeedResult:
-    """Ensure the single local default workspace, provider config, and baseline policy exist."""
     resolved = settings or get_settings()
 
     workspace = session.scalar(
@@ -101,7 +96,6 @@ def seed_default_workspace(
 
 
 def main() -> None:
-    """CLI entrypoint for idempotent local workspace seeding."""
     settings = get_settings()
     engine = create_engine_from_settings(settings)
     session_factory = create_session_factory(engine)

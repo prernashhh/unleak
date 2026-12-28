@@ -1,6 +1,3 @@
-"""Provider failure categories. Exception details are never client-facing."""
-
-
 class ProviderError(Exception):
     """Unexpected provider failure."""
 

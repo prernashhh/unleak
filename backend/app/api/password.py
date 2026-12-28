@@ -1,5 +1,3 @@
-"""Email and password registration, verification and sign-in for the localhost console."""
-
 import re
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache

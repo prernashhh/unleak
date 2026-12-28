@@ -1,5 +1,3 @@
-"""Workspace gateway keys. Callers own the transaction."""
-
 import hmac
 import re
 import secrets

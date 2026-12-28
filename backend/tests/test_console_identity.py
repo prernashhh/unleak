@@ -1,5 +1,3 @@
-"""Synthetic PostgreSQL tests for the console storage boundary."""
-
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -163,7 +161,6 @@ def test_migration_preserves_gateway_data(test_engine):
     assert migration["down_revision"] == "30be02f7a912"
     schema = "fixture_" + uuid4().hex
     with test_engine.connect() as conn:
-        # Transactional DDL, no changes to shared test tables.
         conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
         conn.exec_driver_sql(f"SET LOCAL search_path TO {schema}")
         for table in ("workspaces", "api_keys"):

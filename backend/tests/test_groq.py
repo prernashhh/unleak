@@ -1,5 +1,3 @@
-"""Offline HTTP contract tests with synthetic inputs only."""
-
 import asyncio
 import json
 import traceback

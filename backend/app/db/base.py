@@ -1,5 +1,3 @@
-"""SQLAlchemy declarative base with deterministic constraint naming."""
-
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 
@@ -13,6 +11,4 @@ NAMING_CONVENTION: dict[str, str] = {
 
 
 class Base(DeclarativeBase):
-    """Base class for all Sieve ORM models."""
-
     metadata = MetaData(naming_convention=NAMING_CONVENTION)

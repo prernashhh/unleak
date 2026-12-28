@@ -1,5 +1,3 @@
-"""Pytest fixtures enforcing isolated test-database execution."""
-
 from __future__ import annotations
 
 import os
@@ -24,7 +22,6 @@ _BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def offline_credentials(monkeypatch):
-    """Keep private dotenv values and outbound Python connections out of tests."""
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GROQ_API_KEY",
                  "RESEND_API_KEY", "SIEVE_CONSOLE_SESSION_PEPPER", "SIEVE_GATEWAY_KEY_PEPPER"):
         monkeypatch.setenv(name, "")
@@ -43,7 +40,6 @@ def offline_credentials(monkeypatch):
 
 
 def resolve_isolated_test_database_url() -> str:
-    """Resolve and validate that database tests target an isolated *_test database only."""
     url_str = os.environ.get("SIEVE_TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
     parsed = make_url(url_str)
     db_name = parsed.database or ""
@@ -62,7 +58,6 @@ def resolve_isolated_test_database_url() -> str:
 
 @pytest.fixture(scope="session")
 def test_database_url() -> str:
-    """Apply Alembic migrations to the isolated test database once per test session."""
     url = resolve_isolated_test_database_url()
     alembic_cfg = Config(str(_BACKEND_DIR / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(_BACKEND_DIR / "alembic"))
@@ -73,7 +68,6 @@ def test_database_url() -> str:
 
 @pytest.fixture(scope="session")
 def test_engine(test_database_url: str) -> Generator[Engine, None, None]:
-    """Create a SQLAlchemy engine bound strictly to the isolated test database."""
     settings = Settings(env="test", database_url=test_database_url)
     engine = create_engine_from_settings(settings)
     try:
@@ -84,7 +78,6 @@ def test_engine(test_database_url: str) -> Generator[Engine, None, None]:
 
 @pytest.fixture()
 def db_session(test_engine: Engine) -> Generator[Session, None, None]:
-    """Provide a transactional PostgreSQL session that always rolls back after each test."""
     # Endpoint commits release savepoints without committing test fixtures.
     with test_engine.connect() as connection:
         outer = connection.begin()

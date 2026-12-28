@@ -1,5 +1,3 @@
-"""Synthetic detectors only. No model, database or network required."""
-
 import traceback
 
 import pytest

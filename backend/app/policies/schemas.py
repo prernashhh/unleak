@@ -1,5 +1,3 @@
-"""Policy configuration only. Category keys give each rule one unambiguous slot."""
-
 from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
@@ -97,7 +95,6 @@ class PolicyUpdate(_Config):
 
 
 def merge_policy_config(existing: PolicyConfig, patch: PolicyUpdate) -> PolicyConfig:
-    """Apply a partial policy update and revalidate against PolicyConfig invariants."""
     patch_data = patch.model_dump(exclude_unset=True)
     merged: dict[str, object] = {
         "name": existing.name,

@@ -1,5 +1,3 @@
-"""Run with python -m tests.evaluate_protection. Only aggregate output is emitted."""
-
 from collections import Counter, defaultdict
 from math import ceil
 from time import perf_counter_ns

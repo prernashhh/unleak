@@ -1,5 +1,3 @@
-"""Local English PII inspection. No runtime model or domain-list downloads."""
-
 import re
 from functools import cache
 from threading import Lock
@@ -56,7 +54,6 @@ _JAVA_PLACE = re.compile(r"\b(?:lives? in|travel to|moved to|location:) (Java)\b
 
 
 def _stack_list(text):
-    """Only standalone enumerations with independent technology evidence."""
     if len(text) > 240:
         return False
     body = text.removeprefix("Use ").removeprefix("Our stack: ")

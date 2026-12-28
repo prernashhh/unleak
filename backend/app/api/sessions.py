@@ -1,5 +1,3 @@
-"""Member sessions for the localhost Google console."""
-
 import hmac
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta

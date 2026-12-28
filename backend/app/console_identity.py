@@ -1,5 +1,3 @@
-"""Storage primitives for already verified Google claims. No OAuth transport."""
-
 import hmac
 import re
 import secrets
@@ -33,14 +31,12 @@ class PasswordAccountExists(PermissionError):
 
 
 def lock_account_email(session: Session, email: str) -> None:
-    """Serialize account creation for one address until the transaction ends."""
     session.execute(select(func.pg_advisory_xact_lock(
         func.hashtextextended("account-email:" + email.lower(), 0),
     )))
 
 
 def create_private_workspace(session: Session, user_id: UUID) -> Membership:
-    """Workspace, owner membership, mock routing and baseline policy for a new user."""
     workspace = Workspace(name="Personal workspace", slug=f"personal-{uuid4().hex}")
     session.add(workspace)
     session.flush()
@@ -56,7 +52,6 @@ def create_private_workspace(session: Session, user_id: UUID) -> Membership:
 def provision_google_identity(
     session: Session, *, issuer: str, subject: str, email: str, email_verified: bool
 ) -> Membership:
-    """Caller verifies OIDC first and owns the outer transaction."""
     if (
         issuer not in (GOOGLE_ISSUER, "accounts.google.com")
         or email_verified is not True

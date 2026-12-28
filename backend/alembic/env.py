@@ -7,12 +7,8 @@ from app.config import get_settings
 from app.db import models as _models  # noqa: F401
 from app.db.base import Base
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
 config = context.config
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
@@ -20,7 +16,6 @@ target_metadata = Base.metadata
 
 
 def _resolve_database_url() -> str:
-    """Resolve database URL from Alembic config override or application settings."""
     configured = config.get_main_option("sqlalchemy.url")
     if configured:
         return configured
@@ -28,7 +23,6 @@ def _resolve_database_url() -> str:
 
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode."""
     url = _resolve_database_url()
     context.configure(
         url=url,
@@ -43,7 +37,6 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Run migrations in 'online' mode."""
     section = config.get_section(config.config_ini_section, {})
     section["sqlalchemy.url"] = _resolve_database_url()
     connectable = engine_from_config(

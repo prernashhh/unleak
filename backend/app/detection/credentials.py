@@ -1,5 +1,3 @@
-"""Bounded credential heuristics. Only span metadata leaves the scanner."""
-
 import re
 from typing import Literal, NamedTuple
 

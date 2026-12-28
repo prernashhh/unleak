@@ -1,5 +1,3 @@
-"""Synthetic span replacement and fail-closed checks."""
-
 import traceback
 from itertools import permutations
 

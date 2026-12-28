@@ -1,5 +1,3 @@
-"""Fixed synthetic examples. Each tuple labels a span, plain strings are benign."""
-
 CASES = (
     ("My name is ", ("PERSON", "Alex Morgan"), "."),
     ("The next reviewer is ", ("PERSON", "Priya Nair"), "."),

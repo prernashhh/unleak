@@ -1,5 +1,3 @@
-"""Explicit Phase 4E replay only. Never imported by the gateway or training code."""
-
 import asyncio
 import json
 import math

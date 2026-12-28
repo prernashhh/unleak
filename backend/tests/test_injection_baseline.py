@@ -1,5 +1,3 @@
-"""Synthetic development-only tests. No dependency on the release artifact."""
-
 import hashlib
 import json
 

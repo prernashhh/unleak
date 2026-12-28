@@ -1,5 +1,3 @@
-"""FastAPI application factory for Sieve."""
-
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -78,7 +76,6 @@ async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Build and configure the Sieve FastAPI application."""
     resolved_settings = settings or get_settings()
     validate_database(resolved_settings)
     production = resolved_settings.env == "production"

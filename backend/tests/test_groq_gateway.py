@@ -1,5 +1,3 @@
-"""Controlled activation through the real gateway with offline HTTP and isolated PostgreSQL."""
-
 import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4

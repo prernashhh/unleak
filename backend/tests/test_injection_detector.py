@@ -1,5 +1,3 @@
-"""Required classifier lifecycle, bounded work and privacy."""
-
 import asyncio
 import threading
 import traceback

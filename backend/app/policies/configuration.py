@@ -1,5 +1,3 @@
-"""Workspace-scoped policy configuration. The caller owns the transaction."""
-
 from uuid import UUID
 
 from sqlalchemy import select

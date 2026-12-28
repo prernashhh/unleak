@@ -1,5 +1,3 @@
-"""Atomic, metadata-only persistence for security_events and detection_findings."""
-
 from __future__ import annotations
 
 from collections import defaultdict
@@ -30,7 +28,6 @@ INCOMPLETE = "audit_incomplete"
 
 
 def ensure_audit_ready(session: Session) -> None:
-    """Reject inactive sessions. Only a committed reservation permits forwarding."""
     if not session.is_active:
         raise AuditPersistenceError("Audit session inactive.")
 
@@ -103,7 +100,6 @@ def summarize_findings(
     decision: PolicyDecision | None,
     policies: Sequence[StoredPolicy],
 ) -> tuple[AuditFindingRecord, ...]:
-    """Aggregate findings into normalized metadata rows without spans or raw values."""
     grouped: dict[tuple[AuditStage, str, str, AuditFindingAction], list[float]] = defaultdict(list)
     for finding in findings:
         stage = _finding_stage(direction, finding.detector)
@@ -130,7 +126,6 @@ def select_primary_policy_id(
     decision: PolicyDecision | None,
     policies: Sequence[StoredPolicy],
 ) -> UUID | None:
-    """Select the first deciding policy ID in deterministic order when matched."""
     if decision is None or not decision.matched_policy_ids:
         return None
     if not policies:
@@ -149,7 +144,6 @@ def select_primary_policy_id(
 def record_security_event(
     session: Session, entry: SecurityEventRecord, *, finalize: bool = False,
 ) -> UUID:
-    """Insert once or atomically complete a scoped reservation with its findings."""
     try:
         validated = SecurityEventRecord.model_validate(entry)
     except Exception:

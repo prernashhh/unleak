@@ -1,5 +1,3 @@
-"""Sanitized metadata-only security audit logging module."""
-
 from app.audit.schemas import AuditFindingRecord, SecurityEventRecord
 from app.audit.service import (
     AuditPersistenceError,

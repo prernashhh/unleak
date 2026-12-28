@@ -1,5 +1,3 @@
-"""Check the reporting math using invented labels without reading the holdout."""
-
 import pytest
 
 from evaluate_holdout import latency, metrics

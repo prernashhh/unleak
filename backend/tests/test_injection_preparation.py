@@ -1,5 +1,3 @@
-"""Exercise the preparation rules on toy inputs without opening the held-out data."""
-
 import pytest
 
 import prepare_injection as prep

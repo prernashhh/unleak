@@ -1,5 +1,3 @@
-"""Synthetic chat contracts and HTTP boundary checks, without a provider."""
-
 import json
 from uuid import uuid4
 

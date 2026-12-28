@@ -10,7 +10,6 @@ export function GuardianMascot() {
           <path d="M0 28V0H28" stroke="#b9d9ff" opacity=".25" />
         </pattern>
       </defs>
-      {/* Reticle and etched scale */}
       <g transform="translate(250 170)" stroke="#a7cbb4">
         <circle r="159" fill={`url(#${grid})`} strokeDasharray="2 7" opacity=".65" />
         <circle r="135" strokeOpacity=".45" />
@@ -27,7 +26,6 @@ export function GuardianMascot() {
       <path fill="#C8F54A" d="M391 49q2 16 17 18-15 2-17 18-2-16-17-18 15-2 17-18M112 109q1 10 11 11-10 1-11 11-1-10-11-11 10-1 11-11" />
       <ellipse cx="244" cy="296" rx="54" ry="6" fill="#122c23" />
       <g stroke="#142b22" strokeWidth="4" fill="white">
-        {/* Suspended chassis, joint and waving glove */}
         <g transform="rotate(5 245 215)">
           <rect x="218" y="246" width="54" height="21" rx="10" fill="#B9D9FF" />
           <path d="M231 259h28" strokeWidth="3" />

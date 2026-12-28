@@ -1,5 +1,3 @@
-"""Registration, verification, login and limits with a recording mailer and no network."""
-
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -98,7 +96,6 @@ def test_full_journey_reuses_sessions_and_workspaces(console, db_session):
     result = register(client, "  Member@Example.TEST ")
     assert (result.status_code, result.json()) == (202, {"status": "check_email"})
     assert result.headers["cache-control"] == "no-store"
-    # Nothing but the pending row exists before verification.
     for model in (User, WorkspaceMember, PasswordCredential, ConsoleSession):
         assert count(db_session, model) == 0
     assert login(client).status_code == 401 and SESSION not in client.cookies
@@ -348,7 +345,6 @@ def test_secrets_stay_out_of_logs_and_rows(console, db_session, caplog):
 
 
 def test_concurrent_verification_and_counting(test_engine):
-    """Real commits on separate connections. Rows are removed afterwards."""
     factory = sessionmaker(bind=test_engine, expire_on_commit=False)
     settings = google_settings()
     email = "race@example.test"

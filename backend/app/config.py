@@ -1,5 +1,3 @@
-"""Application configuration loaded from environment variables."""
-
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -13,8 +11,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    """Typed runtime settings for the Sieve backend."""
-
     model_config = SettingsConfigDict(
         env_prefix="SIEVE_",
         env_file=(".env", str(_REPO_ROOT / ".env")),
@@ -82,7 +78,6 @@ class Settings(BaseSettings):
 
 
 def validate_database(settings: Settings) -> None:
-    """Check the application and migration target before opening a connection."""
     if settings.env != "production":
         return
     try:
@@ -102,7 +97,6 @@ def validate_database(settings: Settings) -> None:
 
 @lru_cache
 def get_settings() -> Settings:
-    """Return cached application settings instance."""
     settings = Settings()
     validate_database(settings)
     return settings

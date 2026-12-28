@@ -1,5 +1,3 @@
-"""Owner-only gateway credentials for the selected member workspace."""
-
 from datetime import UTC, datetime
 from uuid import UUID
 

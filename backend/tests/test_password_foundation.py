@@ -1,5 +1,3 @@
-"""Identity backfill, password credential constraints and Argon2id policy."""
-
 from pathlib import Path
 from uuid import uuid4
 
@@ -80,7 +78,6 @@ def test_identity_and_credential_constraints(db_session):
 
 
 def test_identity_resolves_user_without_legacy_columns(db_session):
-    """A later linked account has no issuer or subject on its profile row."""
     member = google(db_session, "identity-two")
     user = db_session.get(User, member.user_id)
     user.issuer = user.subject = None

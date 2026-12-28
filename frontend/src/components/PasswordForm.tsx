@@ -33,7 +33,6 @@ export function PasswordInput({ label, name = 'password', autoComplete, minLengt
   )
 }
 
-/** Sign in with an email and password. */
 export function PasswordForm() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')

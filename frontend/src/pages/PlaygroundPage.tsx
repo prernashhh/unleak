@@ -23,7 +23,6 @@ export function PlaygroundPage() {
 
   useEffect(() => () => active.current?.abort(), [])
 
-  // Stacked layouts put the result below the form, so bring it into view.
   const output = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!result || window.matchMedia('(min-width: 64rem)').matches) return

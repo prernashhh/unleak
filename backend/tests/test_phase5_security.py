@@ -1,5 +1,3 @@
-"""Phase 5E. Exercise real session teardown and committed workspace state."""
-
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -128,7 +126,6 @@ def test_durable_reservation_and_atomic_release(audit, monkeypatch, fail_final_c
         assert event.decision == "redact" and event.failure_reason is None
         assert any(row.category == "EMAIL_ADDRESS" for row in findings)
 
-    # A repeated internal ID must never dispatch an incomplete or completed request again.
     assert client.post(CHAT, json=BODY, headers=headers).status_code == 503
     assert len(calls) == 1 and len(events(factory, seeded)) == 1
 
@@ -185,7 +182,6 @@ def test_lower_configured_threshold_is_effective(audit, monkeypatch):
             PolicyUpdate(injection={"threshold": 0.4}),
         )
     detector = client.app.state.injection_scanner.service._registry.resolve("injection")
-    # Class-1 probability ~0.45, above the configured block threshold.
     monkeypatch.setattr(detector, "logits", lambda _: (0.2, 0.0))
     response = client.post(CHAT, headers=headers, json=BODY)
     assert response.status_code == 403

@@ -1,5 +1,3 @@
-"""Pure evaluation of an already-loaded workspace policy snapshot."""
-
 from typing import Literal
 from uuid import UUID
 

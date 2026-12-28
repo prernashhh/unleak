@@ -51,7 +51,6 @@ for (const width of [320, 768, 1366]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }
     expect(calls).toEqual([])
-    // axe attempts to fetch cross-origin CSS again. Remove only the empty test stub.
     await page.locator('link[rel="stylesheet"][href^="https://fonts.googleapis.com/"]').evaluate(node => node.remove())
     await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' })
     expect(await page.evaluate(async () => {

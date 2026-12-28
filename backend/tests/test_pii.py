@@ -1,5 +1,3 @@
-"""Synthetic, offline tests of the locked English pipeline."""
-
 import socket
 import traceback
 from contextlib import nullcontext

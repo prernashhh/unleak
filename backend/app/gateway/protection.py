@@ -1,5 +1,3 @@
-"""Policy-enforced local inspection on both sides of the provider call."""
-
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -28,8 +26,6 @@ _service = DetectionService(_registry)
 
 
 class PolicyBlockedError(Exception):
-    """Raised when workspace security policies block a request or response."""
-
     def __init__(self, direction: Literal["request", "response"], decision: PolicyDecision) -> None:
         self.direction = direction
         self.decision = decision
@@ -37,8 +33,6 @@ class PolicyBlockedError(Exception):
 
 @dataclass
 class AuditTrace:
-    """In-memory metadata-only trace collected across checkpoint stages."""
-
     stages: dict[str, dict[str, Any]] = field(default_factory=dict)
     request_content_findings: tuple[Finding, ...] = ()
     threat_findings: tuple[Finding, ...] = ()
@@ -49,8 +43,6 @@ class AuditTrace:
 
 @dataclass(frozen=True)
 class ProtectionResult:
-    """Enforced completion response alongside metadata-only findings and decisions."""
-
     response: ChatCompletionResponse
     threat_findings: tuple[Finding, ...]
     request_decision: PolicyDecision | None = None
@@ -61,7 +53,6 @@ def inspect_content(
     source: DetectionInput,
     required: tuple[str, ...] = ("credential", "pii"),
 ) -> tuple[Finding, ...]:
-    """Run required content detectors in deterministic order."""
     return _service.inspect(source, required=required)
 
 
@@ -123,7 +114,6 @@ async def protected_chat(
     audit_trace: AuditTrace | None = None,
     pre_forward_check: Callable[[], None] | None = None,
 ) -> ProtectionResult:
-    """Inspect, evaluate workspace policies, forward to provider, and enforce response rules."""
     trace = audit_trace if audit_trace is not None else AuditTrace()
     source = DetectionInput(direction="request", messages=[m.content for m in request.messages])
 
@@ -176,7 +166,6 @@ async def inspect_request(
     scanner: InjectionScanner | None,
     trace: AuditTrace,
 ) -> PolicyDecision:
-    """Run the shared request checkpoint without resolving or invoking a provider."""
     # Fail closed before running detectors or provider calls if policy sets are unusable.
     policy_preflight_start = perf_counter()
     preflight_req = evaluate_policies(workspace_id, policies, [], direction="request")

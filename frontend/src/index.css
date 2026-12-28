@@ -1,7 +1,6 @@
 @import "tailwindcss";
 
 @theme {
-  /* Brand colors are identical in both themes. Pair lime, orange and blue with dark-ink. */
   --color-electric-lime: #C8F54A;
   --color-dark-ink: #242B24;
   --color-forest: #19392F;
@@ -9,7 +8,6 @@
   --color-ice-blue: #B9D9FF;
   --color-white: #FFFFFF;
 
-  /* Theme colors: light, dark. */
   --color-canvas: light-dark(#F4F5F6, #131416);
   --color-surface: light-dark(#FFFFFF, #1C1E20);
   --color-subtle: light-dark(#ECEEF0, #27292C);
@@ -140,7 +138,6 @@
 /* Entrances use "backwards" fill so nothing keeps a transform once finished. */
 @media (prefers-reduced-motion: no-preference) {
   .page-enter { animation: rise 260ms ease-out backwards; }
-  /* Set --i on each item to stagger a list. */
   .item-enter { animation: reveal 240ms ease-out backwards; animation-delay: calc(var(--i, 0) * 35ms); }
   .swap-in { animation: swap 260ms ease-out backwards; }
 

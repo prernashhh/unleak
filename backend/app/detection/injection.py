@@ -1,5 +1,3 @@
-"""Bounded, local request inspection with the pinned Horizon Small classifier."""
-
 import asyncio
 import math
 from collections.abc import Callable
@@ -69,7 +67,6 @@ class InjectionScanner:
             raise InspectionFailed("Classifier deadline exceeded") from None
 
     async def score_all(self, source: DetectionInput) -> tuple[Finding, ...]:
-        """Return one validated score per message for workspace policy evaluation."""
         if not self.slots.acquire(blocking=False):
             raise InspectionFailed("Classifier busy")
         try:

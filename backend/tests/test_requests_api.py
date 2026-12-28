@@ -1,5 +1,3 @@
-"""Local console integration against the isolated PostgreSQL audit tables."""
-
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier

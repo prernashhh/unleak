@@ -1,5 +1,3 @@
-"""Tests for the Unleak health endpoint and settings."""
-
 import asyncio
 import traceback
 from unittest.mock import Mock
@@ -16,7 +14,6 @@ from app.main import create_app
 
 
 def test_health_returns_ok() -> None:
-    """GET /health returns 200 OK with expected service metadata."""
     client = TestClient(create_app(Settings(env="test")))
 
     response = client.get("/health")

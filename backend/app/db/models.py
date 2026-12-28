@@ -1,5 +1,3 @@
-"""Approved Phase 0/1B PostgreSQL ORM models for Sieve."""
-
 from __future__ import annotations
 
 import uuid
@@ -31,8 +29,6 @@ from app.db.base import Base
 
 
 class Workspace(Base):
-    """Tenant boundary for keys, policies, provider configs, and audit events."""
-
     __tablename__ = "workspaces"
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -220,8 +216,6 @@ class ConsoleSession(Base):
 
 
 class ApiKey(Base):
-    """Hashed client gateway credentials scoped to a workspace."""
-
     __tablename__ = "api_keys"
     __table_args__ = (
         Index("ix_api_keys_key_prefix", "key_prefix"),
@@ -262,8 +256,6 @@ class ApiKey(Base):
 
 
 class ProviderConfig(Base):
-    """Non-secret upstream LLM provider selection and model defaults per workspace."""
-
     __tablename__ = "provider_configs"
     __table_args__ = (
         CheckConstraint(
@@ -314,8 +306,6 @@ class ProviderConfig(Base):
 
 
 class Policy(Base):
-    """Deterministic inspection and enforcement rules per workspace."""
-
     __tablename__ = "policies"
     __table_args__ = (
         CheckConstraint(
@@ -398,8 +388,6 @@ class Policy(Base):
 
 
 class SecurityEvent(Base):
-    """Sanitized metadata-only audit record for gateway and playground runs."""
-
     __tablename__ = "security_events"
     __table_args__ = (
         UniqueConstraint("workspace_id", "request_number", name="uq_event_workspace_number"),
@@ -495,8 +483,6 @@ class SecurityEvent(Base):
 
 
 class DetectionFinding(Base):
-    """Normalized metadata finding linked to a security event (no matched secret values)."""
-
     __tablename__ = "detection_findings"
     __table_args__ = (
         CheckConstraint(

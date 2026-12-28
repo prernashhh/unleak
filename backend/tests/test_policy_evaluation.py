@@ -1,5 +1,3 @@
-"""Deterministic policy decisions over synthetic metadata only."""
-
 from datetime import UTC, datetime, timedelta
 from itertools import permutations, product
 from uuid import UUID

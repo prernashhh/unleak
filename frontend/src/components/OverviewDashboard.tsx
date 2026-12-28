@@ -93,7 +93,6 @@ export function OverviewDashboard() {
     void activity.refetch()
   }
   const busy = overview.isFetching || activity.isFetching
-  // One layout for every state, so the refresh control keeps its spin state.
   const bothFailed = overview.isError && activity.isError
   return (
     <div className="grid items-start gap-9 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

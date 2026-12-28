@@ -1,5 +1,3 @@
-"""Run required detectors in caller-specified order without retaining input."""
-
 from typing import Protocol
 
 from app.detection.schemas import DetectionInput, Finding

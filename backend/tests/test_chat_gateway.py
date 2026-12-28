@@ -1,5 +1,3 @@
-"""Exercise the registered route through real authentication and PostgreSQL."""
-
 import asyncio
 from unittest.mock import AsyncMock
 from uuid import uuid4

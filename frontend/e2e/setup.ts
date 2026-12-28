@@ -10,7 +10,6 @@ export default function setup() {
   try {
     const images = process.env.SIEVE_E2E_OFFLINE === '1' ? ['--no-build', '--pull', 'never'] : ['--build']
     compose('up', ...images, '--wait', '--wait-timeout', '180')
-    // Keep the disposable gateway token inside the isolated container.
     compose('exec', '-T', 'api', 'python', '-c', `
 import subprocess
 import httpx
