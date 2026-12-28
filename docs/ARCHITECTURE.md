@@ -35,7 +35,7 @@ If a detector, the policy set or the audit write fails, the request is refused.
 | Personal data | Presidio and a small English spaCy model, plus checks for emails, phone numbers and payment cards |
 | Prompt injection | The Horizon Small classifier, run locally with ONNX Runtime |
 
-Models are verified when the application starts and are never downloaded while it is running.
+Models are verified when the application starts and are never downloaded while it is running. The release image converts the classifier to a memory-mapped format at build time, which lowers memory use.
 
 ## Components
 

@@ -32,6 +32,15 @@ def encode(tokenizer, text):
     return encoded
 
 
+def session_options():
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = options.inter_op_num_threads = 1
+    options.log_severity_level = 4
+    return options
+
+
 def load_logits(paths):
     import numpy as np
     import onnxruntime as ort
@@ -43,10 +52,13 @@ def load_logits(paths):
     tokenizer = config.compile()
     if len(tokenizer.encode(" hello" * (LIMIT + 1)).ids) <= LIMIT:
         raise ValueError("Tokenizer silently truncated the length probe")
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = options.inter_op_num_threads = 1
-    options.log_severity_level = 4
-    session = ort.InferenceSession(str(paths[".onnx"]), options, providers=["CPUExecutionProvider"])
+    options = session_options()
+    model = paths.get(".ort")
+    if model:
+        # Read weights from the mapped file. Prepacking would copy them into private memory.
+        for key in ("use_memory_mapped_ort_model", "use_ort_model_bytes_for_initializers", "disable_prepacking"):
+            options.add_session_config_entry("session." + key, "1")
+    session = ort.InferenceSession(str(model or paths[".onnx"]), options, providers=["CPUExecutionProvider"])
 
     def predict(text):
         tokens = encode(tokenizer, text)
@@ -61,12 +73,47 @@ def load_logits(paths):
     return predict
 
 
-def load_horizon():
+def pinned_paths():
     paths = {}
     for remote, digest in HORIZON[2].items():
         path = ROOT / "artifacts" / "horizon" / Path(remote).name
         verify(path, digest)
         paths[path.suffix] = path
-    predict = load_logits(paths)
+    return paths
+
+
+def convert():
+    """Write the memory-mappable model beside the verified original. For image builds."""
+    import onnxruntime as ort
+
+    source = pinned_paths()[".onnx"]
+    target = source.with_suffix(".ort")
+    options = session_options()
+    # Keep the saved graph portable across CPUs.
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    options.optimized_model_filepath = str(target)
+    options.add_session_config_entry("session.save_model_format", "ORT")
+    ort.InferenceSession(str(source), options, providers=["CPUExecutionProvider"])
+    with target.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    Path(f"{target}.sha256").write_text(digest, encoding="ascii")
+
+
+def mapped_paths():
+    """The converted bytes differ per build, so their digest is recorded by that build."""
+    folder = ROOT / "artifacts" / "horizon"
+    tokenizer, model = folder / "tokenizer.json", folder / "model_quantized.ort"
+    verify(tokenizer, HORIZON[2]["tokenizer.json"])
+    verify(model, Path(f"{model}.sha256").read_text(encoding="ascii").strip())
+    return {".json": tokenizer, ".ort": model}
+
+
+def load_horizon():
+    converted = (ROOT / "artifacts" / "horizon" / "model_quantized.ort").exists()
+    predict = load_logits(mapped_paths() if converted else pinned_paths())
     predict("local readiness check")
     return predict
+
+
+if __name__ == "__main__":
+    convert()
