@@ -5,11 +5,10 @@ Instructions for coding agents working in the Sieve repository.
 ## Session Workflow
 
 1. Read `README.md` and the relevant `docs/*.md` files before modifying code.
-2. Implement only the requested task or active milestone item in `docs/ROADMAP.md`.
+2. Implement only the requested task.
 3. Avoid unrelated refactors, formatting churn, or unsolicited feature additions.
 4. Run targeted tests for the modules you touched (`pytest`, `vitest`, or `playwright`) and verify they pass before finishing.
-5. Update `docs/ROADMAP.md` when completing a task or phase deliverable.
-6. Keep responses concise and report only verified file paths, commands, and observed test results.
+5. Keep responses concise and report only verified file paths, commands, and observed test results.
 
 ## Non-Negotiable Engineering Guardrails
 
