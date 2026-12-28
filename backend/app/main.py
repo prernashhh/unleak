@@ -1,4 +1,7 @@
 import asyncio
+import ctypes
+import gc
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -49,6 +52,15 @@ class ConsoleCORS(CORSMiddleware):
         return await super().__call__(scope, receive, send)
 
 
+def _release_free_memory() -> None:
+    """Return memory freed by model loading. glibc otherwise keeps it for the process."""
+    gc.collect()
+    if sys.platform == "linux":
+        trim = getattr(ctypes.CDLL(None), "malloc_trim", None)
+        if trim:
+            trim(0)
+
+
 @asynccontextmanager
 async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
     """Publish the scanner only after both production inspection paths succeed."""
@@ -66,6 +78,7 @@ async def _lifespan(application: FastAPI) -> AsyncIterator[None]:
             if not any(f.detector == "pii" and f.category == "EMAIL_ADDRESS" for f in findings):
                 raise InspectionFailed("PII startup check failed")
             await scanner.score_all(probe)
+            _release_free_memory()
             application.state.injection_scanner = scanner
             yield
         finally:
