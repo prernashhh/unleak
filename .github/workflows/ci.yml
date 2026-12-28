@@ -23,22 +23,22 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: sieve_test
-          POSTGRES_PASSWORD: sieve_test_password
-          POSTGRES_DB: sieve_test
+          POSTGRES_USER: unleak_test
+          POSTGRES_PASSWORD: unleak_test_password
+          POSTGRES_DB: unleak_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U sieve_test -d sieve_test"
+          --health-cmd="pg_isready -U unleak_test -d unleak_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
 
     env:
       UV_LOCKED: "true"
-      SIEVE_ENV: test
-      SIEVE_DATABASE_URL: postgresql+psycopg://sieve_test:sieve_test_password@127.0.0.1:5432/sieve_test
-      SIEVE_TEST_DATABASE_URL: postgresql+psycopg://sieve_test:sieve_test_password@127.0.0.1:5432/sieve_test
+      UNLEAK_ENV: test
+      UNLEAK_DATABASE_URL: postgresql+psycopg://unleak_test:unleak_test_password@127.0.0.1:5432/unleak_test
+      UNLEAK_TEST_DATABASE_URL: postgresql+psycopg://unleak_test:unleak_test_password@127.0.0.1:5432/unleak_test
 
     steps:
       - name: Checkout repository

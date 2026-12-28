@@ -19,13 +19,13 @@ class GatewayIdentity:
 
 def key_digest(token: str, pepper: str) -> str:
     if len(pepper.strip()) < 32:
-        raise ValueError("Configure SIEVE_GATEWAY_KEY_PEPPER with at least 32 characters.")
+        raise ValueError("Configure UNLEAK_GATEWAY_KEY_PEPPER with at least 32 characters.")
     return hmac.digest(pepper.encode(), token.encode(), "sha256").hex()
 
 
 def create_key(session: Session, workspace_id: UUID, name: str, pepper: str,
                *, expires_at: datetime | None = None) -> tuple[UUID, str]:
-    prefix = f"sv_live_{secrets.token_hex(4)}"
+    prefix = f"ul_live_{secrets.token_hex(4)}"
     token = f"{prefix}_{secrets.token_urlsafe(32)}"
     key = ApiKey(workspace_id=workspace_id, name=name, key_prefix=prefix,
                  key_hash=key_digest(token, pepper), expires_at=expires_at)
@@ -45,7 +45,7 @@ def revoke_key(session: Session, workspace_id: UUID, key_id: UUID) -> bool:
 
 
 def authenticate(session: Session, token: str, pepper: str) -> GatewayIdentity | None:
-    match = re.fullmatch(r"(sv_live_[0-9a-f]{8})_[A-Za-z0-9_-]{43}", token)
+    match = re.fullmatch(r"(ul_live_[0-9a-f]{8})_[A-Za-z0-9_-]{43}", token)
     if not match:
         return None
     digest = key_digest(token, pepper)

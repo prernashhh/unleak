@@ -21,7 +21,7 @@ const samples = [
     why: 'No example rule matched. Send the request unchanged.', output: 'Summarize the release notes' },
 ]
 
-const shellRequest = `printf 'Authorization: Bearer %s\\n' "$SIEVE_GATEWAY_KEY" |
+const shellRequest = `printf 'Authorization: Bearer %s\\n' "$UNLEAK_GATEWAY_KEY" |
   curl --noproxy '*' http://localhost:8000/v1/chat/completions \\
     -H @- -H 'Content-Type: application/json' \\
     -d '{"model":"mock-echo-v1","messages":[{"role":"user","content":"Summarize the release notes."}],"stream":false}'`
@@ -127,13 +127,13 @@ function Integration() {
   return <section id="integration" className="grid items-start gap-8 border-y border-line py-14 lg:grid-cols-[2fr_3fr] lg:gap-16">
     <div className="space-y-5">
       <h2 className="text-4xl font-bold">Connect your app</h2>
-      <p className="leading-relaxed text-muted">Create a workspace key and store it server-side as <code className="wrap-anywhere">SIEVE_GATEWAY_KEY</code>. Point your backend at the gateway’s chat endpoint. This example uses the local mock provider.</p>
+      <p className="leading-relaxed text-muted">Create a workspace key and store it server-side as <code className="wrap-anywhere">UNLEAK_GATEWAY_KEY</code>. Point your backend at the gateway’s chat endpoint. This example uses the local mock provider.</p>
       <Link to="/quickstart" className="inline-flex items-center gap-2 font-semibold underline">Open Quickstart <ArrowRight size={16} aria-hidden /></Link>
     </div>
     <div className="min-w-0">
       <div className="mb-3 flex gap-2">{['Bash', 'PowerShell'].map(name =>
         <Button key={name} aria-pressed={shell === name} variant={shell === name ? 'primary' : 'outline'} onClick={() => select(name)}>{name}</Button>)}</div>
-      <Example key={shell} shell={shell} label="mock request" code={shell === 'Bash' ? shellRequest : '$gatewayKey = $env:SIEVE_GATEWAY_KEY\n' + mockRequest} />
+      <Example key={shell} shell={shell} label="mock request" code={shell === 'Bash' ? shellRequest : '$gatewayKey = $env:UNLEAK_GATEWAY_KEY\n' + mockRequest} />
     </div>
   </section>
 }

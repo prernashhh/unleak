@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 
-const preference = 'sieve.guide.dismissed'
+const preference = 'unleak.guide.dismissed'
 
 export function GettingStarted() {
   const dialog = useRef<HTMLDialogElement>(null)

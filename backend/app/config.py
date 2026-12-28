@@ -12,7 +12,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SIEVE_",
+        env_prefix="UNLEAK_",
         env_file=(".env", str(_REPO_ROOT / ".env")),
         env_file_encoding="utf-8",
         hide_input_in_errors=True,
@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     max_messages: int = Field(default=64, gt=0)
     max_content_chars: int = Field(default=16384, gt=0)
     database_url: str = Field(
-        default="postgresql+psycopg://sieve:sieve@127.0.0.1:5435/sieve",
-        validation_alias=AliasChoices("SIEVE_DATABASE_URL", "DATABASE_URL"),
+        default="postgresql+psycopg://unleak:unleak@127.0.0.1:5435/unleak",
+        validation_alias=AliasChoices("UNLEAK_DATABASE_URL", "DATABASE_URL"),
         repr=False, exclude=True,
     )
     db_echo: bool = False
@@ -84,7 +84,7 @@ def validate_database(settings: Settings) -> None:
         url = make_url(settings.database_url)
         if (
             url.drivername == "postgresql+psycopg"
-            and url.host and url.database and url.database.strip().lower() != "sieve"
+            and url.host and url.database and url.database.strip().lower() != "unleak"
             and not (url.query.keys() & {"host", "hostaddr", "port", "dbname", "service"})
             and (url.host in {"localhost", "127.0.0.1", "::1"}
                  or url.query.get("sslmode") == "verify-full")

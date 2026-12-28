@@ -12,7 +12,7 @@ async function outbox() {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await page.addInitScript(() => localStorage.setItem('unleak.guide.dismissed', '1'))
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }))
 })
 
@@ -113,7 +113,7 @@ test('Google callback establishes a session and cannot be replayed after logout'
   callback.searchParams.set('state', params.get('state')!)
   callback.searchParams.set('code', params.get('nonce')!)
   const consolePage = await page.context().newPage()
-  await consolePage.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await consolePage.addInitScript(() => localStorage.setItem('unleak.guide.dismissed', '1'))
   await consolePage.route('https://**', route => route.abort())
   await consolePage.goto(callback.href)
   await consolePage.getByRole('button', { name: 'Account', exact: true }).click()
@@ -165,13 +165,13 @@ test('owner issues a one-time key, calls the mock gateway and revokes access', a
   await page.getByRole('button', { name: 'Create key' }).click()
   await page.getByRole('button', { name: 'Copy key' }).click()
   const key = await page.evaluate(() => navigator.clipboard.readText())
-  expect(key.startsWith('sv_live_')).toBe(true)
+  expect(key.startsWith('ul_live_')).toBe(true)
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('Active', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Copy gateway request' }).click()
   const example = await page.evaluate(() => navigator.clipboard.readText())
   expect(example.includes(key)).toBe(false)
-  expect(example).toContain('$env:SIEVE_GATEWAY_KEY')
+  expect(example).toContain('$env:UNLEAK_GATEWAY_KEY')
   expect(example).toContain('/v1/chat/completions')
   const gateway = () => page.evaluate(async token => {
     const response = await fetch('http://localhost:8000/v1/chat/completions', {

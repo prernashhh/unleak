@@ -30,14 +30,14 @@ Settings are read from a `.env` file in the repository root. Start from [.env.ex
 
 | To enable | Set |
 | --- | --- |
-| API keys | `SIEVE_GATEWAY_KEY_PEPPER` to a long random value |
-| Google sign-in | `SIEVE_CONSOLE_AUTH=google`, the `GOOGLE_*` values and `SIEVE_CONSOLE_SESSION_PEPPER` |
-| Email and password | Google sign-in, then `SIEVE_PASSWORD_AUTH_ENABLED=true` and the email settings |
-| Groq | `SIEVE_EXTERNAL_FORWARDING_ENABLED=true` and `GROQ_API_KEY`, then select Groq for the server and workspace |
+| API keys | `UNLEAK_GATEWAY_KEY_PEPPER` to a long random value |
+| Google sign-in | `UNLEAK_CONSOLE_AUTH=google`, the `GOOGLE_*` values and `UNLEAK_CONSOLE_SESSION_PEPPER` |
+| Email and password | Google sign-in, then `UNLEAK_PASSWORD_AUTH_ENABLED=true` and the email settings |
+| Groq | `UNLEAK_EXTERNAL_FORWARDING_ENABLED=true` and `GROQ_API_KEY`, then select Groq for the server and workspace |
 
 ## Send a request
 
-Set `SIEVE_GATEWAY_KEY_PEPPER` in `.env`, restart the backend, then create a key:
+Set `UNLEAK_GATEWAY_KEY_PEPPER` in `.env`, restart the backend, then create a key:
 
 ```sh
 docker compose exec backend python -m app.workspaces.cli create my-app
@@ -60,7 +60,7 @@ Backend:
 
 ```sh
 docker compose --profile test up -d --wait postgres-test
-docker compose run --rm --no-deps -e SIEVE_CONSOLE_DOCKER_BRIDGE=false backend sh -c 'SIEVE_ENV=test SIEVE_DATABASE_URL="$SIEVE_TEST_DATABASE_URL" python -m pytest -q -p no:cacheprovider'
+docker compose run --rm --no-deps -e UNLEAK_CONSOLE_DOCKER_BRIDGE=false backend sh -c 'UNLEAK_ENV=test UNLEAK_DATABASE_URL="$UNLEAK_TEST_DATABASE_URL" python -m pytest -q -p no:cacheprovider'
 docker compose --profile test stop postgres-test
 ```
 

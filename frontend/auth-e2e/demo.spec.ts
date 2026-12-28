@@ -5,7 +5,7 @@ const api = 'http://localhost:8000'
 const start = Date.UTC(2026, 11, 27)
 
 test.beforeEach(async ({ page, context }) => {
-  await context.addCookies([{ name: 'sieve_local_session', value: 'synthetic-only', url: api, httpOnly: true }])
+  await context.addCookies([{ name: 'unleak_local_session', value: 'synthetic-only', url: api, httpOnly: true }])
   await context.route('**/*', route => {
     if (new URL(route.request().url()).origin === base) return route.continue()
     if (new URL(route.request().url()).hostname === 'fonts.googleapis.com') {

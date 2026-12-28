@@ -3,18 +3,18 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: sieve_test
+      POSTGRES_USER: unleak_test
       POSTGRES_PASSWORD: synthetic_only
-      POSTGRES_DB: sieve_auth_test
+      POSTGRES_DB: unleak_auth_test
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "sieve_test", "-d", "sieve_auth_test"]
+      test: ["CMD", "pg_isready", "-U", "unleak_test", "-d", "unleak_auth_test"]
       interval: 2s
       timeout: 3s
       retries: 20
 
   api:
-    image: sieve-browser-backend:local
+    image: unleak-browser-backend:local
     build:
       context: ../../backend
       dockerfile: Dockerfile.dev
@@ -26,26 +26,26 @@ services:
         condition: service_healthy
     environment:
       PYTHONPATH: /workspace:/harness
-      SIEVE_ENV: development
-      SIEVE_PORT: "8000"
-      SIEVE_CONSOLE_AUTH: google
-      SIEVE_CONSOLE_ORIGIN: http://localhost:5173
-      SIEVE_CONSOLE_DOCKER_BRIDGE: "true"
-      SIEVE_CONSOLE_LOCAL_ONLY: "true"
-      SIEVE_CONSOLE_SESSION_PEPPER: synthetic-only-console-pepper-do-not-reuse
-      SIEVE_GATEWAY_KEY_PEPPER: synthetic-only-gateway-pepper-do-not-reuse
-      SIEVE_CORS_ORIGINS: '["http://localhost:5173"]'
-      SIEVE_DATABASE_URL: postgresql+psycopg://sieve_test:synthetic_only@db:5432/sieve_auth_test
-      SIEVE_PASSWORD_AUTH_ENABLED: "true"
+      UNLEAK_ENV: development
+      UNLEAK_PORT: "8000"
+      UNLEAK_CONSOLE_AUTH: google
+      UNLEAK_CONSOLE_ORIGIN: http://localhost:5173
+      UNLEAK_CONSOLE_DOCKER_BRIDGE: "true"
+      UNLEAK_CONSOLE_LOCAL_ONLY: "true"
+      UNLEAK_CONSOLE_SESSION_PEPPER: synthetic-only-console-pepper-do-not-reuse
+      UNLEAK_GATEWAY_KEY_PEPPER: synthetic-only-gateway-pepper-do-not-reuse
+      UNLEAK_CORS_ORIGINS: '["http://localhost:5173"]'
+      UNLEAK_DATABASE_URL: postgresql+psycopg://unleak_test:synthetic_only@db:5432/unleak_auth_test
+      UNLEAK_PASSWORD_AUTH_ENABLED: "true"
       # The harness replaces the mailer. These placeholders only satisfy startup checks.
-      SIEVE_EMAIL_ENABLED: "true"
-      SIEVE_EMAIL_FROM: test@example.test
+      UNLEAK_EMAIL_ENABLED: "true"
+      UNLEAK_EMAIL_FROM: test@example.test
       RESEND_API_KEY: synthetic-not-a-key
       GOOGLE_CLIENT_ID: synthetic-client
       GOOGLE_CLIENT_SECRET: synthetic-secret
-      SIEVE_DEFAULT_PROVIDER: mock
-      SIEVE_DEFAULT_MODEL: mock-echo-v1
-      SIEVE_EXTERNAL_FORWARDING_ENABLED: "false"
+      UNLEAK_DEFAULT_PROVIDER: mock
+      UNLEAK_DEFAULT_MODEL: mock-echo-v1
+      UNLEAK_EXTERNAL_FORWARDING_ENABLED: "false"
       GROQ_API_KEY: ""
     ports: ["127.0.0.1:${AUTH_API_PORT:-18000}:8000"]
     command:

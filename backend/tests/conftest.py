@@ -16,19 +16,19 @@ from app.db.session import create_session_factory
 from app.config import Settings
 from app.db.session import create_engine_from_settings
 
-DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://sieve:sieve@127.0.0.1:5435/sieve_test"
+DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://unleak:unleak@127.0.0.1:5435/unleak_test"
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
 def offline_credentials(monkeypatch):
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GROQ_API_KEY",
-                 "RESEND_API_KEY", "SIEVE_CONSOLE_SESSION_PEPPER", "SIEVE_GATEWAY_KEY_PEPPER"):
+                 "RESEND_API_KEY", "UNLEAK_CONSOLE_SESSION_PEPPER", "UNLEAK_GATEWAY_KEY_PEPPER"):
         monkeypatch.setenv(name, "")
-    monkeypatch.setenv("SIEVE_CONSOLE_AUTH", "local")
-    monkeypatch.setenv("SIEVE_EXTERNAL_FORWARDING_ENABLED", "false")
-    monkeypatch.setenv("SIEVE_EMAIL_ENABLED", "false")
-    monkeypatch.setenv("SIEVE_PASSWORD_AUTH_ENABLED", "false")
+    monkeypatch.setenv("UNLEAK_CONSOLE_AUTH", "local")
+    monkeypatch.setenv("UNLEAK_EXTERNAL_FORWARDING_ENABLED", "false")
+    monkeypatch.setenv("UNLEAK_EMAIL_ENABLED", "false")
+    monkeypatch.setenv("UNLEAK_PASSWORD_AUTH_ENABLED", "false")
 
     def deny(*args, **kwargs):
         pytest.fail("Unexpected network access. Use a mocked transport.")
@@ -40,7 +40,7 @@ def offline_credentials(monkeypatch):
 
 
 def resolve_isolated_test_database_url() -> str:
-    url_str = os.environ.get("SIEVE_TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    url_str = os.environ.get("UNLEAK_TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
     parsed = make_url(url_str)
     db_name = parsed.database or ""
     # Psycopg can override the URL path via dbname or embedded connection info.
@@ -51,7 +51,7 @@ def resolve_isolated_test_database_url() -> str:
     ):
         raise RuntimeError(
             "Refusing to run database tests against a non-test database or ambiguous URL. "
-            "Set SIEVE_TEST_DATABASE_URL to a dedicated '*_test' database."
+            "Set UNLEAK_TEST_DATABASE_URL to a dedicated '*_test' database."
         )
     return url_str
 

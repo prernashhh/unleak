@@ -20,7 +20,7 @@ export default defineConfig({
   webServer: {
     command: 'vite build --outDir dist-e2e && vite preview --outDir dist-e2e --host 127.0.0.1 --port 15175 --strictPort',
     env: {
-      SIEVE_CONSOLE_AUTH: 'google', SIEVE_PASSWORD_AUTH_ENABLED: 'true',
+      UNLEAK_CONSOLE_AUTH: 'google', UNLEAK_PASSWORD_AUTH_ENABLED: 'true',
       VITE_API_BASE_URL: 'http://localhost:8000',
     },
     url: 'http://127.0.0.1:15175',

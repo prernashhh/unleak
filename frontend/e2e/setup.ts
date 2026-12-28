@@ -2,13 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 export default function setup() {
-  const project = 'sieve-e2e-' + randomUUID()
+  const project = 'unleak-e2e-' + randomUUID()
   function compose(...args: string[]) {
     execFileSync('docker', ['compose', '-p', project, '-f', 'e2e/compose.yaml', ...args], { stdio: 'inherit' })
   }
   const cleanup = () => compose('down')
   try {
-    const images = process.env.SIEVE_E2E_OFFLINE === '1' ? ['--no-build', '--pull', 'never'] : ['--build']
+    const images = process.env.UNLEAK_E2E_OFFLINE === '1' ? ['--no-build', '--pull', 'never'] : ['--build']
     compose('up', ...images, '--wait', '--wait-timeout', '180')
     compose('exec', '-T', 'api', 'python', '-c', `
 import subprocess

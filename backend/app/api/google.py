@@ -18,7 +18,7 @@ from app.console_identity import (
 from app.db.models import ConsoleSession, OAuthAttempt
 from app.rate_limits import hit
 
-FLOW = "sieve_local_flow"
+FLOW = "unleak_local_flow"
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 AUTHORIZATION = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"

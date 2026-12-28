@@ -21,16 +21,16 @@ services:
     mem_limit: 2g
     stop_grace_period: 60s
     environment:
-      SIEVE_ENV: production
-      SIEVE_APP_NAME: Unleak
-      SIEVE_PRODUCTION_HOSTS: '["localhost","gateway.internal.example"]'
-      SIEVE_DATABASE_URL: ${SIEVE_DATABASE_URL:?A dedicated PostgreSQL URL is required}
-      SIEVE_GATEWAY_KEY_PEPPER: ${SIEVE_GATEWAY_KEY_PEPPER:?Inject the key pepper}
-      SIEVE_DEFAULT_PROVIDER: mock
-      SIEVE_EXTERNAL_FORWARDING_ENABLED: "false"
-      SIEVE_PASSWORD_AUTH_ENABLED: "false"
-      SIEVE_EMAIL_ENABLED: "false"
-      SIEVE_CORS_ORIGINS: "[]"
+      UNLEAK_ENV: production
+      UNLEAK_APP_NAME: Unleak
+      UNLEAK_PRODUCTION_HOSTS: '["localhost","gateway.internal.example"]'
+      UNLEAK_DATABASE_URL: ${UNLEAK_DATABASE_URL:?A dedicated PostgreSQL URL is required}
+      UNLEAK_GATEWAY_KEY_PEPPER: ${UNLEAK_GATEWAY_KEY_PEPPER:?Inject the key pepper}
+      UNLEAK_DEFAULT_PROVIDER: mock
+      UNLEAK_EXTERNAL_FORWARDING_ENABLED: "false"
+      UNLEAK_PASSWORD_AUTH_ENABLED: "false"
+      UNLEAK_EMAIL_ENABLED: "false"
+      UNLEAK_CORS_ORIGINS: "[]"
       PGCONNECT_TIMEOUT: "5"
 
 networks:

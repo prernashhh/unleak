@@ -1,3 +1,5 @@
+name: unleak
+
 services:
   backend:
     build:
@@ -15,11 +17,11 @@ services:
         required: false
     environment:
       # Only safe with the loopback-only port publication above.
-      SIEVE_CONSOLE_DOCKER_BRIDGE: "true"
+      UNLEAK_CONSOLE_DOCKER_BRIDGE: "true"
       FORWARDED_ALLOW_IPS: ""
-      SIEVE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sieve}:${POSTGRES_PASSWORD:-sieve}@postgres:5432/${POSTGRES_DB:-sieve}
-      SIEVE_TEST_DATABASE_URL: postgresql+psycopg://sieve_test:sieve_test_password@postgres-test:5432/sieve_test
-      SIEVE_CORS_ORIGINS: '${SIEVE_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
+      UNLEAK_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-unleak}:${POSTGRES_PASSWORD:-unleak}@postgres:5432/${POSTGRES_DB:-unleak}
+      UNLEAK_TEST_DATABASE_URL: postgresql+psycopg://unleak_test:unleak_test_password@postgres-test:5432/unleak_test
+      UNLEAK_CORS_ORIGINS: '${UNLEAK_CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
       start_period: 30s
@@ -31,35 +33,35 @@ services:
     profiles: ["test"]
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: sieve_test
-      POSTGRES_PASSWORD: sieve_test_password
-      POSTGRES_DB: sieve_test
+      POSTGRES_USER: unleak_test
+      POSTGRES_PASSWORD: unleak_test_password
+      POSTGRES_DB: unleak_test
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "sieve_test", "-d", "sieve_test"]
+      test: ["CMD", "pg_isready", "-U", "unleak_test", "-d", "unleak_test"]
       interval: 2s
       timeout: 5s
       retries: 10
 
   postgres:
     image: postgres:16-alpine
-    container_name: sieve-postgres
+    container_name: unleak-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-sieve}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sieve}
-      POSTGRES_DB: ${POSTGRES_DB:-sieve}
+      POSTGRES_USER: ${POSTGRES_USER:-unleak}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unleak}
+      POSTGRES_DB: ${POSTGRES_DB:-unleak}
     ports:
-      - "127.0.0.1:${SIEVE_DB_PORT:-5435}:5432"
+      - "127.0.0.1:${UNLEAK_DB_PORT:-5435}:5432"
     volumes:
-      - sieve_pgdata:/var/lib/postgresql/data
+      - unleak_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sieve} -d ${POSTGRES_DB:-sieve}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-unleak} -d ${POSTGRES_DB:-unleak}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  sieve_pgdata:
-    name: sieve_pgdata
+  unleak_pgdata:
+    name: unleak_pgdata

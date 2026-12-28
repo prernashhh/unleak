@@ -2,18 +2,18 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: sieve_test
+      POSTGRES_USER: unleak_test
       POSTGRES_PASSWORD: synthetic_only
-      POSTGRES_DB: sieve_browser_test
+      POSTGRES_DB: unleak_browser_test
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "sieve_test", "-d", "sieve_browser_test"]
+      test: ["CMD", "pg_isready", "-U", "unleak_test", "-d", "unleak_browser_test"]
       interval: 2s
       timeout: 3s
       retries: 20
 
   api:
-    image: sieve-browser-backend:local
+    image: unleak-browser-backend:local
     build:
       context: ../../backend
       dockerfile: Dockerfile.dev
@@ -23,18 +23,18 @@ services:
       db:
         condition: service_healthy
     environment:
-      SIEVE_ENV: development
-      SIEVE_PORT: "18001"
-      SIEVE_CONSOLE_DOCKER_BRIDGE: "true"
-      SIEVE_CONSOLE_LOCAL_ONLY: "true"
-      SIEVE_CORS_ORIGINS: '["http://127.0.0.1:15173"]'
-      SIEVE_DATABASE_URL: postgresql+psycopg://sieve_test:synthetic_only@db:5432/sieve_browser_test
-      SIEVE_DEFAULT_WORKSPACE_SLUG: browser-test
-      SIEVE_DEFAULT_PROVIDER: mock
-      SIEVE_DEFAULT_MODEL: mock-echo-v1
-      SIEVE_EXTERNAL_FORWARDING_ENABLED: "false"
+      UNLEAK_ENV: development
+      UNLEAK_PORT: "18001"
+      UNLEAK_CONSOLE_DOCKER_BRIDGE: "true"
+      UNLEAK_CONSOLE_LOCAL_ONLY: "true"
+      UNLEAK_CORS_ORIGINS: '["http://127.0.0.1:15173"]'
+      UNLEAK_DATABASE_URL: postgresql+psycopg://unleak_test:synthetic_only@db:5432/unleak_browser_test
+      UNLEAK_DEFAULT_WORKSPACE_SLUG: browser-test
+      UNLEAK_DEFAULT_PROVIDER: mock
+      UNLEAK_DEFAULT_MODEL: mock-echo-v1
+      UNLEAK_EXTERNAL_FORWARDING_ENABLED: "false"
       GROQ_API_KEY: ""
-      SIEVE_GATEWAY_KEY_PEPPER: synthetic-only-browser-tests-do-not-reuse
+      UNLEAK_GATEWAY_KEY_PEPPER: synthetic-only-browser-tests-do-not-reuse
     ports: ["127.0.0.1:18001:18001"]
     command:
       - sh

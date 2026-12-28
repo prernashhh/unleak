@@ -8,7 +8,7 @@ declare global {
 const api = 'http://127.0.0.1:18001/api/v1'
 const inspect = api + '/playground/inspect'
 const policies = api + '/policies'
-const sensitive = /reader@example\.org|ghp_Q{36}|example-only|sv_live_|hidden system prompt|E2E_PRIVATE/i
+const sensitive = /reader@example\.org|ghp_Q{36}|example-only|ul_live_|hidden system prompt|E2E_PRIVATE/i
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 const browserErrors = new WeakMap<Page, string[]>()
@@ -418,7 +418,7 @@ test('theme follows the system until a choice is saved, then persists', async ({
   await expect(body).toHaveCSS('background-color', dark)
   await page.reload()
   await expect(body).toHaveCSS('background-color', dark)
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('sieve.theme'))).toBe('dark')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('unleak.theme'))).toBe('dark')
   await button(page, 'Switch to light theme').click()
   await expect(body).toHaveCSS('background-color', light)
   await page.reload()

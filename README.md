@@ -43,7 +43,7 @@ Then open http://localhost:5173.
 
 ## Using the API
 
-Set `SIEVE_GATEWAY_KEY_PEPPER` to a long random value in a `.env` file, restart the backend and create a key:
+Set `UNLEAK_GATEWAY_KEY_PEPPER` to a long random value in a `.env` file, restart the backend and create a key:
 
 ```sh
 docker compose up -d --wait backend

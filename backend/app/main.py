@@ -43,7 +43,7 @@ class ConsoleCORS(CORSMiddleware):
         self.console = CORSMiddleware(
             app, allow_origins=[settings.console_origin], allow_credentials=True,
             allow_methods=methods,
-            allow_headers=["Content-Type", "X-Sieve-CSRF"],
+            allow_headers=["Content-Type", "X-Unleak-CSRF"],
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):

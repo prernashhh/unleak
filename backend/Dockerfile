@@ -19,7 +19,7 @@ RUN /opt/venv/bin/python -m app.detection.onnx
 FROM base AS runtime
 WORKDIR /srv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    SIEVE_ENV=production OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    UNLEAK_ENV=production OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
     HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 COPY --from=deps /opt/venv /opt/venv
 COPY app/ app/

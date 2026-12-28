@@ -31,7 +31,7 @@ class NewKey(BaseModel):
     @field_validator("name")
     @classmethod
     def safe_label(cls, value: str) -> str:
-        if not value.isprintable() or "sv_live_" in value:
+        if not value.isprintable() or "ul_live_" in value:
             raise ValueError("Use a descriptive label only.")
         return value
 

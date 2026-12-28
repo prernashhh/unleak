@@ -18,7 +18,7 @@ def inspect(*messages):
 
 
 @pytest.mark.parametrize(("category", "prefix", "value", "suffix"), [
-    ("API_KEY", "", "sv_live_deadbeef_" + "X" * 43, ""),
+    ("API_KEY", "", "ul_live_deadbeef_" + "X" * 43, ""),
     ("API_KEY", "", "sk-" + "x" * 20, ""),
     ("API_KEY", "", "sk-proj-" + "a_B-" * 30, ""),
     ("API_KEY", "", "gsk_" + "Z" * 52, ""),
@@ -54,7 +54,7 @@ def test_spans_and_privacy(category, prefix, value, suffix, caplog):
     "Bearer token", "Bearer " + "x" * 4097, "notBearer abcdefghijk",
     "-----BEGIN PUBLIC KEY-----", "-----END RSA PRIVATE KEY-----",
     "x" + AWS, AWS + "X", AWS[:-1], GITHUB[:-1], GITHUB + "_",
-    "sk-" + "a" * 19, "sk-" + "a" * 201, "sv_live_deadbeef_" + "A" * 42,
+    "sk-" + "a" * 19, "sk-" + "a" * 201, "ul_live_deadbeef_" + "A" * 42,
 ])
 def test_negative_boundaries(text):
     assert inspect(text) == ()

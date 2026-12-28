@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-const preference = 'sieve.theme'
+const preference = 'unleak.theme'
 
 type Theme = 'light' | 'dark'
 

@@ -11,7 +11,7 @@ from app.main import app
 
 settings = app.state.settings
 if (settings.google_client_id != "synthetic-client"
-        or not settings.database_url.endswith("/sieve_auth_test")
+        or not settings.database_url.endswith("/unleak_auth_test")
         or settings.external_forwarding_enabled):
     raise RuntimeError("Disposable authentication stack required")
 

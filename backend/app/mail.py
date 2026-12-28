@@ -48,5 +48,5 @@ def create_mailer(settings: Settings) -> Mailer | None:
     if not settings.email_enabled:
         return None
     if not settings.resend_api_key.get_secret_value().strip() or not settings.email_from.strip():
-        raise RuntimeError("Email delivery requires RESEND_API_KEY and SIEVE_EMAIL_FROM")
+        raise RuntimeError("Email delivery requires RESEND_API_KEY and UNLEAK_EMAIL_FROM")
     return ResendMailer(settings)

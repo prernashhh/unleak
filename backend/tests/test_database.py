@@ -65,7 +65,7 @@ def test_workspace_slug_unique_and_fk_constraints(db_session: Session) -> None:
     orphan_key = ApiKey(
         workspace_id=uuid.uuid4(),
         name="orphan",
-        key_prefix="sv_live_orphan",
+        key_prefix="ul_live_orphan",
         key_hash=f"hash_{uuid.uuid4().hex}",
     )
     db_session.add(orphan_key)
@@ -170,13 +170,13 @@ def test_metadata_event_and_finding_cascade(db_session: Session) -> None:
     assert db_session.scalar(select(DetectionFinding).where(DetectionFinding.id == finding_id)) is None
 
 
-@pytest.mark.parametrize("target", ["sieve", "sieve_test?dbname=sieve", "dbname=sieve application_name=x_test"])
+@pytest.mark.parametrize("target", ["unleak", "unleak_test?dbname=unleak", "dbname=unleak application_name=x_test"])
 def test_database_tests_reject_non_test_database(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
     from tests.conftest import resolve_isolated_test_database_url
 
     monkeypatch.setenv(
-        "SIEVE_TEST_DATABASE_URL",
-        f"postgresql+psycopg://sieve:sieve@127.0.0.1:5435/{target}",
+        "UNLEAK_TEST_DATABASE_URL",
+        f"postgresql+psycopg://unleak:unleak@127.0.0.1:5435/{target}",
     )
     with pytest.raises(RuntimeError, match="non-test database"):
         resolve_isolated_test_database_url()

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for coding agents working in the Sieve repository.
+Instructions for coding agents working in the Unleak repository.
 
 ## Session Workflow
 

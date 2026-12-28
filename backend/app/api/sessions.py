@@ -16,7 +16,7 @@ from app.db.models import ConsoleSession, User, Workspace, WorkspaceMember
 from app.db.session import get_db_session
 from app.gateway.schemas import ErrorDetail
 
-SESSION = "sieve_local_session"
+SESSION = "unleak_local_session"
 IDLE = timedelta(minutes=30)
 LIFETIME = timedelta(hours=12)
 router = APIRouter(prefix="/api/v1/session", route_class=ConsoleValidationRoute)
@@ -94,7 +94,7 @@ def authenticate_member(request: Request, db: Session) -> Principal:
 
     csrf = token_digest(settings, "csrf", raw).hex()
     if request.method not in ("GET", "HEAD"):
-        supplied = request.headers.getlist("x-sieve-csrf")
+        supplied = request.headers.getlist("x-unleak-csrf")
         if (request.headers.getlist("origin") != [settings.console_origin]
                 or len(supplied) != 1
                 or not hmac.compare_digest(supplied[0].encode(), csrf.encode())):

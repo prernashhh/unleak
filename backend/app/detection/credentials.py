@@ -27,7 +27,7 @@ _RULES = (
         r"(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82})"
     )),
     _Rule("API_KEY", "critical", 0.98, _token(
-        r"(?:sv_live_[0-9a-f]{8}_[A-Za-z0-9_-]{43}|gsk_[A-Za-z0-9]{32,64}|sk-[A-Za-z0-9_-]{20,200})"
+        r"(?:ul_live_[0-9a-f]{8}_[A-Za-z0-9_-]{43}|gsk_[A-Za-z0-9]{32,64}|sk-[A-Za-z0-9_-]{20,200})"
     )),
     _Rule("PRIVATE_KEY", "critical", 0.99, re.compile(
         r"(?<!-)(-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----)(?!-)"

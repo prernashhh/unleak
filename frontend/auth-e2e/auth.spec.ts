@@ -4,7 +4,7 @@ const api = 'http://localhost:8000'
 const origin = 'http://localhost:15174'
 
 test.beforeEach(async ({ page, context }) => {
-  await page.addInitScript(() => localStorage.setItem('sieve.guide.dismissed', '1'))
+  await page.addInitScript(() => localStorage.setItem('unleak.guide.dismissed', '1'))
   await context.route('**/*', route => {
     if (new URL(route.request().url()).origin === origin) return route.continue()
     return route.abort()
@@ -43,7 +43,7 @@ test('protected page, Google form, callback, CSRF, workspace change and logout',
     }
     if (path === '/api/v1/auth/google/callback') {
       signedIn = true
-      await context.addCookies([{ name: 'sieve_local_session', value: 'synthetic', url: api, httpOnly: true, sameSite: 'Lax' }])
+      await context.addCookies([{ name: 'unleak_local_session', value: 'synthetic', url: api, httpOnly: true, sameSite: 'Lax' }])
       return route.fulfill({ contentType: 'text/html', body: '<script>location.replace("' + origin + '/overview")</script>' })
     }
     if (path === '/health') return route.fulfill({ json: { status: 'ok', service: 'fixture' } })
@@ -51,8 +51,8 @@ test('protected page, Google form, callback, CSRF, workspace change and logout',
       if (path !== '/api/v1/session') errors.push('data loaded before sign-in')
       return route.fulfill({ status: 401, json: {} })
     }
-    if (!headers.cookie?.includes('sieve_local_session=synthetic')) errors.push('missing cookie')
-    if (method !== 'GET' && headers['x-sieve-csrf'] !== (workspace === 'Alpha' ? csrf : 'b'.repeat(64))) {
+    if (!headers.cookie?.includes('unleak_local_session=synthetic')) errors.push('missing cookie')
+    if (method !== 'GET' && headers['x-unleak-csrf'] !== (workspace === 'Alpha' ? csrf : 'b'.repeat(64))) {
       errors.push('invalid CSRF')
     }
     if (path === '/api/v1/session') {
@@ -127,7 +127,7 @@ test('API keys adapt to narrow screens, expiry and role restrictions', async ({ 
     if (path.endsWith('/api-keys')) {
       reads++
       return route.fulfill({ json: [{
-        id: 'fixture', name: 'x'.repeat(120), key_prefix: 'sv_live_12345678', is_active: true,
+        id: 'fixture', name: 'x'.repeat(120), key_prefix: 'ul_live_12345678', is_active: true,
         created_at: '2025-01-01T00:00:00Z', expires_at: '2025-01-02T00:00:00Z',
         revoked_at: null, last_used_at: null,
       }] })

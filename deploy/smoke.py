@@ -49,8 +49,8 @@ def rehearsal(api, site):
         wait(db, "pg_isready", "-h", "127.0.0.1", "-U", "postgres")
         url = f"postgresql+psycopg://postgres:{password}@127.0.0.1:5432/"
         flags = ["--network", "container:" + db, *limited, "--memory=2g", "--cpus=2",
-                 "-e", "SIEVE_GATEWAY_KEY_PEPPER=" + secrets.token_hex(32)]
-        env = [*flags, "-e", "SIEVE_DATABASE_URL=" + url + "postgres"]
+                 "-e", "UNLEAK_GATEWAY_KEY_PEPPER=" + secrets.token_hex(32)]
+        env = [*flags, "-e", "UNLEAK_DATABASE_URL=" + url + "postgres"]
 
         def job(*args, fail=False):
             return docker("run", "--pull=never", "--rm", *env, *args, fail=fail)
@@ -60,17 +60,17 @@ def rehearsal(api, site):
         print("Migrating twice", flush=True)
         job(api, "migrate")
         job(api, "migrate")
-        job("-e", "SIEVE_ENV=development", api, "check", fail=True)
-        job("-e", "SIEVE_DEBUG=true", api, "check", fail=True)
-        job("-e", "SIEVE_EXTERNAL_FORWARDING_ENABLED=true", api, "check", fail=True)
-        job("-e", "SIEVE_PRODUCTION_HOSTS=[]", api, "check", fail=True)
-        job("-e", "SIEVE_GATEWAY_KEY_PEPPER=", api, "check", fail=True)
+        job("-e", "UNLEAK_ENV=development", api, "check", fail=True)
+        job("-e", "UNLEAK_DEBUG=true", api, "check", fail=True)
+        job("-e", "UNLEAK_EXTERNAL_FORWARDING_ENABLED=true", api, "check", fail=True)
+        job("-e", "UNLEAK_PRODUCTION_HOSTS=[]", api, "check", fail=True)
+        job("-e", "UNLEAK_GATEWAY_KEY_PEPPER=", api, "check", fail=True)
         job("--entrypoint", "python", api, "-m", "app.db.seed")
         print("Restoring a synthetic dump into a fresh database", flush=True)
         docker("exec", db, "pg_dump", "-U", "postgres", "-Fc", "-f", "/tmp/check.dump", "postgres")
         docker("exec", db, "createdb", "-U", "postgres", "restored")
         docker("exec", db, "pg_restore", "-U", "postgres", "-e", "-d", "restored", "/tmp/check.dump")
-        docker("run", "--pull=never", "--rm", *flags, "-e", "SIEVE_DATABASE_URL=" + url + "restored", api, "check")
+        docker("run", "--pull=never", "--rm", *flags, "-e", "UNLEAK_DATABASE_URL=" + url + "restored", api, "check")
         print("Starting gateway", flush=True)
         then = time.monotonic()
         server = start(*env, api)

@@ -21,7 +21,7 @@ def check_database():
 
 
 def main(command):
-    if os.environ.get("SIEVE_ENV") != "production" or not os.environ.get("SIEVE_DATABASE_URL"):
+    if os.environ.get("UNLEAK_ENV") != "production" or not os.environ.get("UNLEAK_DATABASE_URL"):
         raise SystemExit("Production environment and database required")
     if command == "probe":
         conn = HTTPConnection("127.0.0.1", 8000, timeout=3)

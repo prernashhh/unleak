@@ -13,10 +13,10 @@ export default defineConfig({
     launchOptions: { args: ['--host-resolver-rules=MAP localhost:8000 127.0.0.1:9'] },
   },
   webServer: {
-    command: process.env.SIEVE_E2E_DEV === '1'
+    command: process.env.UNLEAK_E2E_DEV === '1'
       ? 'vite --host localhost --port 15174 --strictPort --bypass-lock'
       : 'vite build --outDir dist-e2e && vite preview --outDir dist-e2e --host localhost --port 15174 --strictPort',
-    env: { SIEVE_CONSOLE_AUTH: 'google', SIEVE_PASSWORD_AUTH_ENABLED: 'true',
+    env: { UNLEAK_CONSOLE_AUTH: 'google', UNLEAK_PASSWORD_AUTH_ENABLED: 'true',
       VITE_API_BASE_URL: untrusted ? 'http://127.0.0.1:9' : 'http://localhost:8000' },
     url: baseURL,
   },

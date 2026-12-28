@@ -132,7 +132,7 @@ def test_full_journey_reuses_sessions_and_workspaces(console, db_session):
     csrf = client.get("/api/v1/session").json()["csrf_token"]
     assert client.delete("/api/v1/session", headers=ORIGIN).status_code == 403
     assert client.delete("/api/v1/session",
-                         headers={**ORIGIN, "X-Sieve-CSRF": csrf}).status_code == 204
+                         headers={**ORIGIN, "X-Unleak-CSRF": csrf}).status_code == 204
     assert client.get("/api/v1/session").status_code == 401
 
 

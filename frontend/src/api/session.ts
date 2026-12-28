@@ -68,7 +68,7 @@ export async function consoleFetch(path: string, options: RequestInit) {
   const session = client.getQueryData<Member>(key)
   if (!trustedApi || !session) throw new Error('Sign in required')
   const headers = new Headers(options.headers)
-  if (options.method && options.method !== 'GET') headers.set('X-Sieve-CSRF', session.csrf_token)
+  if (options.method && options.method !== 'GET') headers.set('X-Unleak-CSRF', session.csrf_token)
   const response = await fetch(url, {
     ...options, headers, credentials: 'include', redirect: 'error', cache: 'no-store',
   })

@@ -54,7 +54,7 @@ for (const width of [320, 768, 1366, 1920]) {
       await page.getByRole('button', { name: 'Copy mock request' }).click()
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
       const copied = await page.locator('html').getAttribute('data-copied')
-      expect(copied).toContain(shell === 'Bash' ? '$SIEVE_GATEWAY_KEY' : '$env:SIEVE_GATEWAY_KEY')
+      expect(copied).toContain(shell === 'Bash' ? '$UNLEAK_GATEWAY_KEY' : '$env:UNLEAK_GATEWAY_KEY')
       expect(copied).toContain('/v1/chat/completions')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     }

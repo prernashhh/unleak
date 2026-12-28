@@ -18,7 +18,7 @@ interface KeyInfo {
   last_used_at: string | null
 }
 
-const example = mockRequest.replace('$gatewayKey', '$env:SIEVE_GATEWAY_KEY')
+const example = mockRequest.replace('$gatewayKey', '$env:UNLEAK_GATEWAY_KEY')
 const field = 'mt-2 w-full min-w-0 rounded-xl border border-control bg-surface p-3 text-ink'
 
 function KeyDialog({ target, close, refresh }: {
@@ -174,7 +174,7 @@ function OwnerKeys({ workspace }: { workspace: string }) {
     <section className="grid items-start gap-5 lg:grid-cols-[1fr_2fr]">
       <div className="space-y-3">
         <h2 className="text-2xl font-bold">Try the mock gateway</h2>
-        <p className="text-muted">Set <code>SIEVE_GATEWAY_KEY</code> privately in your shell. Keep the key out of browser code and source control.</p>
+        <p className="text-muted">Set <code>UNLEAK_GATEWAY_KEY</code> privately in your shell. Keep the key out of browser code and source control.</p>
         <p className="text-muted">Run this example with the local mock provider. A successful request returns <code>chat.completion</code>.</p>
       </div>
       <Example code={example} label="gateway request" />

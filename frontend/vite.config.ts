@@ -28,14 +28,14 @@ const cloudflare: Plugin = {
 export default defineConfig(({ mode }) => {
   const site = mode === 'site'
   const env = site ? {} : loadEnv(mode, path.resolve(import.meta.dirname, '..'), [
-    'SIEVE_CONSOLE_AUTH', 'SIEVE_PASSWORD_AUTH_ENABLED',
+    'UNLEAK_CONSOLE_AUTH', 'UNLEAK_PASSWORD_AUTH_ENABLED',
   ])
   return {
-    cacheDir: process.env.SIEVE_E2E_DEV === '1' ? 'node_modules/.vite-auth-test' : undefined,
+    cacheDir: process.env.UNLEAK_E2E_DEV === '1' ? 'node_modules/.vite-auth-test' : undefined,
     // Share only the two feature flags. Credentials stay in FastAPI.
     define: {
-      'import.meta.env.VITE_GOOGLE_MODE': JSON.stringify(env.SIEVE_CONSOLE_AUTH === 'google'),
-      'import.meta.env.VITE_PASSWORD_AUTH': JSON.stringify(env.SIEVE_PASSWORD_AUTH_ENABLED === 'true'),
+      'import.meta.env.VITE_GOOGLE_MODE': JSON.stringify(env.UNLEAK_CONSOLE_AUTH === 'google'),
+      'import.meta.env.VITE_PASSWORD_AUTH': JSON.stringify(env.UNLEAK_PASSWORD_AUTH_ENABLED === 'true'),
     },
     plugins: [react(), tailwindcss(), site && cloudflare],
     envDir: site ? false : '..',

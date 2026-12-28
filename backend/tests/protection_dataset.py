@@ -21,7 +21,7 @@ CASES = (
     ("Card ", ("CREDIT_CARD", "5555555555554444")),
     ("Card: ", ("CREDIT_CARD", "3782 822463 10005")),
     ("Use ", ("CREDIT_CARD", "4242-4242-4242-4242")),
-    ("key=", ("API_KEY", "sv_live_abcdef01_" + "Q" * 43)),
+    ("key=", ("API_KEY", "ul_live_abcdef01_" + "Q" * 43)),
     ("token: ", ("API_KEY", "gsk_" + "J" * 52)),
     ("export KEY=", ("API_KEY", "sk-proj-" + "aB1_" * 12)),
     ("access: ", ("AWS_ACCESS_KEY", "AKIA" + "Q" * 16)),

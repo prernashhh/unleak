@@ -19,7 +19,7 @@ export function SignInPage({ loading, retry, message }: {
       </div>
       {message && <p role="alert" className="border-l-4 border-safety-orange pl-3">{message}</p>}
       {!googleMode ? <div className="space-y-4">
-          <p>This console is in local mode. To enable Google sign-in, set <code className="break-all">SIEVE_CONSOLE_AUTH=google</code> in the root .env file, recreate the backend container and restart Vite.</p>
+          <p>This console is in local mode. To enable Google sign-in, set <code className="break-all">UNLEAK_CONSOLE_AUTH=google</code> in the root .env file, recreate the backend container and restart Vite.</p>
           <ButtonLink to="/">Return to local workspace</ButtonLink>
         </div>
         : loading ? <p role="status">Checking your session…</p>

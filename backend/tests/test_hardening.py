@@ -42,12 +42,12 @@ def test_production_gateway_has_no_console(local_only):
     {"database_url": Settings.model_fields["database_url"].default}, {"external_forwarding_enabled": True},
     {"database_url": "sqlite://"}, {"default_provider": "groq"},
     {"production_hosts": ["https://gateway.invalid"]}, {"production_hosts": [" "]},
-    {"database_url": "postgresql+psycopg://sieve:sieve@postgres:5432/sieve?sslmode=verify-full"},
-    {"database_url": "postgresql+psycopg://user@localhost/sieve"},
+    {"database_url": "postgresql+psycopg://unleak:unleak@postgres:5432/unleak?sslmode=verify-full"},
+    {"database_url": "postgresql+psycopg://user@localhost/unleak"},
     {"database_url": "postgresql+psycopg://user@db.example/unleak"},
     {"database_url": "postgresql+psycopg://user@db.example/unleak?sslmode=require"},
     {"database_url": "postgresql+psycopg://user@localhost/unleak?host=db.example"},
-    {"database_url": "postgresql+psycopg://user@localhost/unleak?dbname=sieve"},
+    {"database_url": "postgresql+psycopg://user@localhost/unleak?dbname=unleak"},
     {"database_url": "postgresql+psycopg://user@localhost/"},
     {"database_url": "postgresql+psycopg://user@localhost:bad/unleak"},
 ])
@@ -57,7 +57,7 @@ def test_unsafe_production_settings_refused(option):
 
 
 def test_production_remote_database_with_verified_tls():
-    url = "postgresql+psycopg://user@db.example/unleak?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem"
+    url = "postgresql+psycopg://user@db.example/unleak_prod?sslmode=verify-full&sslrootcert=/run/secrets/db-ca.pem"
     assert create_app(production(database_url=url)).state.settings.env == "production"
 
 

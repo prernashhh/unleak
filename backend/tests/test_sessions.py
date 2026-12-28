@@ -49,7 +49,7 @@ def console(db_session):
 
 
 def headers(client):
-    return {"Origin": ORIGIN, "X-Sieve-CSRF": client.get(INFO).json()["csrf_token"]}
+    return {"Origin": ORIGIN, "X-Unleak-CSRF": client.get(INFO).json()["csrf_token"]}
 
 
 def test_owner_key_lifecycle(console, db_session, caplog):
@@ -102,7 +102,7 @@ def test_key_validation_and_expiry(console, db_session):
     for invalid in ({"name": " "}, {"name": "x"*121}, {"workspace_id": str(other.workspace_id)},
                     {"expires_at": "2020-01-01T00:00:00Z"}, {"expires_at": "2099-01-01T10:00"}):
         assert client.post(KEYS, headers=auth, json={"name": "test", **invalid}).status_code == 422
-    for bad in ({"Origin": ORIGIN}, {**auth, "Origin": "null"}, {**auth, "X-Sieve-CSRF": "bad"}):
+    for bad in ({"Origin": ORIGIN}, {**auth, "Origin": "null"}, {**auth, "X-Unleak-CSRF": "bad"}):
         assert client.post(KEYS, headers=bad, json={"name": "test"}).status_code == 403
     assert client.get(KEYS).json() == []
     result = client.post(KEYS, headers=auth, json={"name": "temporary"}).json()
@@ -233,9 +233,9 @@ def test_viewer_playground_and_foreign_events(console, db_session, monkeypatch):
 def test_csrf_and_credentials(console, db_session):
     client, first, _ = console
     auth = headers(client)
-    for bad in ({"Origin": ORIGIN}, {"X-Sieve-CSRF": auth["X-Sieve-CSRF"]},
+    for bad in ({"Origin": ORIGIN}, {"X-Unleak-CSRF": auth["X-Unleak-CSRF"]},
                 {**auth, "Origin": "null"}, {**auth, "Origin": "https://example.test"},
-                {**auth, "X-Sieve-CSRF": "wrong"}):
+                {**auth, "X-Unleak-CSRF": "wrong"}):
         assert client.post(POLICIES, headers=bad, json={"name": "Rejected"}).status_code == 403
     _, key = create_key(db_session, first.workspace_id, "synthetic", PEPPER)
     assert client.get(INFO, headers={"Authorization": "Bearer " + key}).status_code == 403
@@ -282,5 +282,5 @@ def test_idle_renewal_and_ambiguous_credentials(console, db_session):
     raw = client.cookies[SESSION]
     duplicate = {"Cookie": f"{SESSION}=invalid; {SESSION}={raw}"}
     assert client.get(INFO, headers=duplicate).status_code == 401
-    csrf = ("X-Sieve-CSRF", body["csrf_token"])
+    csrf = ("X-Unleak-CSRF", body["csrf_token"])
     assert client.delete(INFO, headers=[("Origin", ORIGIN), csrf, csrf]).status_code == 403
