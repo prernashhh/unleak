@@ -26,7 +26,8 @@ export async function inspect(prompt: string, signal: AbortSignal) {
     body: JSON.stringify({ prompt }),
   })
   if (response.status === 403) throw new InspectionError('Use the trusted local console to run an inspection.')
-  if ([400, 413, 422].includes(response.status)) throw new InspectionError('Check the prompt length and try a shorter example.')
+  if ([400, 413, 422].includes(response.status)) throw new InspectionError('This prompt cannot be inspected. Shorten it or split it into smaller parts.')
+  if (response.status === 503) throw new InspectionError('The gateway is busy or unavailable. Wait a few seconds, then try again.')
   if (!response.ok) throw new InspectionError('Inspection unavailable. Check the gateway or try a shorter prompt.')
 
   const data: ResponseBody = await response.json()

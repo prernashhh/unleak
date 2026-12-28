@@ -17,8 +17,10 @@ class ChatMessage(Contract):
     @classmethod
     def validate_content(cls, value: str, info: ValidationInfo) -> str:
         settings = info.context or get_settings()
-        if not value.strip() or len(value) > settings.max_content_chars:
-            raise ValueError("Invalid message length")
+        if not value.strip():
+            raise ValueError("Empty message")
+        if len(value) > settings.max_content_chars:
+            raise ValueError("Message too long")
         return value
 
 

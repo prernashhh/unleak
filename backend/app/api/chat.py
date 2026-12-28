@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import require_gateway_key
 from app.api.capacity import inspection_slot
-from app.api.errors import GatewayError
+from app.api.errors import GatewayError, message_too_long, too_many_messages
 from app.audit.schemas import AuditDecision, AuditFindingRecord, SecurityEventRecord
 from app.audit.service import (
     INCOMPLETE,
@@ -22,7 +22,7 @@ from app.audit.service import (
     summarize_findings,
 )
 from app.db.session import get_db_session
-from app.detection.service import InspectionFailed
+from app.detection.service import InputTooLong, InspectionFailed
 from app.gateway.protection import AuditTrace, PolicyBlockedError, protected_chat
 from app.gateway.redaction import RedactionFailed
 from app.gateway.schemas import ChatCompletionRequest, ChatCompletionResponse, ErrorDetail, ErrorResponse
@@ -68,7 +68,8 @@ async def read_json_body(request: Request) -> bytearray:
             async for chunk in request.stream():
                 if len(body) + len(chunk) > settings.max_request_bytes:
                     raise GatewayError(413, ErrorDetail(
-                        type="invalid_request_error", code="request_too_large", message="Request body too large."
+                        type="invalid_request_error", code="request_too_large",
+                        message="Request body too large. Send fewer or shorter messages."
                     ))
                 body.extend(chunk)
     except TimeoutError:
@@ -83,7 +84,13 @@ async def parse_chat_request(request: Request) -> ChatCompletionRequest:
     settings = request.app.state.settings
     try:
         return ChatCompletionRequest.model_validate_json(body, context=settings)
-    except ValidationError:
+    except ValidationError as exc:
+        # Only fixed validator reasons are read. Submitted values never reach the response.
+        reasons = {str(e.get("ctx", {}).get("error")) for e in exc.errors(include_input=False)}
+        if "Too many messages" in reasons:
+            raise too_many_messages(settings.max_messages) from None
+        if "Message too long" in reasons:
+            raise message_too_long(settings.max_content_chars) from None
         raise GatewayError(400, ErrorDetail(
             type="invalid_request_error",
             code="invalid_request",
@@ -386,7 +393,13 @@ async def chat_completions(
             decision="block",
             failure_reason=reason,
         ) from None
-    except (InspectionFailed, RedactionFailed):
+    except (InspectionFailed, RedactionFailed) as exc:
+        # Without a request decision the oversized text came from the caller, not the provider.
+        if isinstance(exc, InputTooLong) and trace.request_decision is None:
+            refusal = message_too_long()
+            raise await run_in_threadpool(
+                record_and_raise, refusal, decision="error", failure_reason=refusal.body.error.code,
+            ) from None
         raise await run_in_threadpool(
             record_and_raise,
             GatewayError(503, ErrorDetail(

@@ -32,6 +32,25 @@ def invalid_parameters() -> GatewayError:
     ))
 
 
+def _refused(code: str, message: str) -> GatewayError:
+    return GatewayError(400, ErrorDetail(type="invalid_request_error", code=code, message=message))
+
+
+def message_too_long(max_chars: int | None = None) -> GatewayError:
+    limit = f" of {max_chars:,} characters" if max_chars else " the model can inspect"
+    return _refused(
+        "message_too_long",
+        f"A message is over the limit{limit}. Shorten it or split it into smaller requests.",
+    )
+
+
+def too_many_messages(max_messages: int) -> GatewayError:
+    return _refused(
+        "too_many_messages",
+        f"Too many messages. Send at most {max_messages}, for example by dropping older history.",
+    )
+
+
 async def _bounded_form(request: Request) -> Request:
     body = bytearray()
     limit = min(65536, request.app.state.settings.max_request_bytes)

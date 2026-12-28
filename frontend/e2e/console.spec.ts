@@ -32,12 +32,12 @@ test.beforeEach(async ({ page, baseURL }) => {
   page.on('console', message => {
     if (sensitive.test(message.text())) errors.push('Sensitive console message')
     if (message.type() !== 'error') return
-    if (oversized.has(page) && message.location().url === inspect && message.text().includes('503')) return
+    if (oversized.has(page) && message.location().url === inspect && message.text().includes('400')) return
     if (degraded.has(page) && message.text().includes('503')) return
     errors.push('Console error at ' + message.location().lineNumber)
   })
   page.on('response', response => {
-    if (response.status() >= 400 && !(oversized.has(page) && response.url() === inspect && response.status() === 503)
+    if (response.status() >= 400 && !(oversized.has(page) && response.url() === inspect && response.status() === 400)
       && !(degraded.has(page) && response.status() === 503)) {
       errors.push('Unexpected HTTP ' + response.status())
     }
@@ -228,10 +228,10 @@ test('Playground outcomes, privacy, limits, failure and recovery', async ({ page
   await expect(button(page, 'Inspect prompt')).toBeDisabled()
   await prompt.fill('word '.repeat(2400))
   oversized.add(page)
-  const failed = page.waitForResponse(r => r.url() === inspect && r.status() === 503)
+  const failed = page.waitForResponse(r => r.url() === inspect && r.status() === 400)
   await button(page, 'Inspect prompt').click()
   await failed
-  await expect(page.getByRole('alert')).toContainText('Inspection unavailable')
+  await expect(page.getByRole('alert')).toContainText('Shorten it')
   oversized.delete(page)
   await expect(page.locator('main a')).toHaveCount(0)
   await run(page, 'Clean', 'Allow')

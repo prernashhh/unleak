@@ -11,13 +11,14 @@ from sqlalchemy.orm import Session
 from app.api.sessions import console_workspace
 from app.api.capacity import inspection_slot
 from app.api.chat import _audit_unavailable_error, _elapsed_ms, _load_workspace_policies, read_json_body
-from app.api.errors import GatewayError
+from app.api.errors import GatewayError, message_too_long
 from app.audit.queries import StageTiming
 from app.audit.schemas import AuditFindingRecord, SecurityEventRecord
 from app.audit.service import commit_audit, record_security_event, select_primary_policy_id, summarize_findings
 from app.db.models import SecurityEvent
 from app.db.session import get_db_session
 from app.detection.schemas import DetectionInput
+from app.detection.service import InputTooLong
 from app.gateway.protection import AuditTrace, PolicyBlockedError, inspect_request
 from app.gateway.redaction import redact_content
 from app.gateway.schemas import ChatMessage, Contract, ErrorDetail
@@ -64,7 +65,9 @@ async def inspect(
             ChatMessage.model_validate(
                 {"role": "user", "content": prompt}, context=request.app.state.settings
             )
-        except ValidationError:
+        except ValidationError as exc:
+            if any(str(e.get("ctx", {}).get("error")) == "Message too long" for e in exc.errors(include_input=False)):
+                raise message_too_long(request.app.state.settings.max_content_chars) from None
             raise GatewayError(400, ErrorDetail(
                 type="invalid_request_error", code="invalid_request", message="Invalid prompt."
             )) from None
@@ -86,6 +89,8 @@ async def inspect(
     except GatewayError as exc:
         trace.stages["validation"] = {"status": "error", "duration_ms": _elapsed_ms(started)}
         error = exc
+    except InputTooLong:
+        error = message_too_long()
     except Exception:
         error = GatewayError(503, ErrorDetail(
             type="server_error", code="inspection_failed", message="Inspection unavailable."

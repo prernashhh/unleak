@@ -9,7 +9,7 @@ from app.gateway.schemas import ErrorDetail
 
 def _busy() -> GatewayError:
     return GatewayError(503, ErrorDetail(
-        type="server_error", code="gateway_busy", message="Inspection capacity unavailable.",
+        type="server_error", code="gateway_busy", message="The gateway is busy. Retry in a few seconds.",
     ))
 
 

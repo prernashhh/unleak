@@ -12,7 +12,7 @@ from app.db.models import DetectionFinding, SecurityEvent, Workspace
 from app.policies.schemas import ReasonCode
 
 _REASONS = frozenset(get_args(ReasonCode)) | {
-    "invalid_request", "request_timeout", "request_too_large", "unsupported_media_type", "policy_blocked",
+    "invalid_request", "message_too_long", "too_many_messages", "request_timeout", "request_too_large", "unsupported_media_type", "policy_blocked",
     "inspection_failed", "provider_timeout", "provider_error", "provider_unavailable",
     "invalid_provider_response", "provider_rate_limited", "gateway_rate_limited", INCOMPLETE,
 }

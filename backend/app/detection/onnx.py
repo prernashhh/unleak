@@ -3,6 +3,8 @@
 import hashlib
 from pathlib import Path
 
+from app.detection.service import InputTooLong
+
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT = 2048
 HORIZON = (
@@ -24,10 +26,14 @@ def verify(path, digest):
 
 
 def encode(tokenizer, text):
-    if not isinstance(text, str) or not text.strip() or len(text) > 16384:
+    if not isinstance(text, str) or not text.strip():
         raise ValueError("Invalid or oversized input")
+    if len(text) > 16384:
+        raise InputTooLong("Invalid or oversized input")
     encoded = tokenizer.encode(text)
-    if not 2 < len(encoded.ids) <= LIMIT:
+    if len(encoded.ids) > LIMIT:
+        raise InputTooLong("Input outside model token limits")
+    if len(encoded.ids) <= 2:
         raise ValueError("Input outside model token limits")
     return encoded
 

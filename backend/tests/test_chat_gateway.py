@@ -357,3 +357,34 @@ def test_caller_cancellation_propagates():
 def test_timeout_must_be_positive_and_finite(seconds):
     with pytest.raises(ValidationError):
         Settings(provider_timeout_seconds=seconds)
+
+
+@pytest.mark.parametrize("messages,code", [
+    ([{"role": "user", "content": "x" * 16385}], "message_too_long"),
+    ([{"role": "user", "content": "hello"}] * 65, "too_many_messages"),
+])
+def test_limit_errors_say_what_to_do(client, db_session, messages, code):
+    _, _, headers = provision(db_session)
+    response = client.post(PATH, json={**BODY, "messages": messages}, headers=headers)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == code
+    assert "xxxx" not in response.text
+
+
+def test_token_limit_is_refused_with_guidance(client, db_session, monkeypatch):
+    from app.detection.service import InputTooLong
+
+    _, _, headers = provision(db_session)
+    forward = AsyncMock()
+    monkeypatch.setattr("app.gateway.protection.complete_chat", forward)
+
+    def classify(text):
+        raise InputTooLong("Input too long")
+
+    detector = client.app.state.injection_scanner.service._registry.resolve("injection")
+    monkeypatch.setattr(detector, "logits", classify)
+    response = client.post(PATH, json=BODY, headers=headers)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "message_too_long"
+    assert PRIVATE not in response.text
+    forward.assert_not_called()

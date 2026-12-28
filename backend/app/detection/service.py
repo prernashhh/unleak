@@ -14,6 +14,10 @@ class InspectionFailed(Exception):
     """Inspection did not complete. Callers must stop processing."""
 
 
+class InputTooLong(InspectionFailed, ValueError):
+    """A message exceeds what the classifier can inspect. It is refused, never truncated."""
+
+
 class DetectorRegistry:
     def __init__(self) -> None:
         self._detectors: dict[str, Detector] = {}
@@ -50,10 +54,11 @@ class DetectionService:
                         raise ValueError("Undeclared finding metadata")
                     finding.check_bounds(source)
                     findings.append(finding)
-            except Exception:
+            except Exception as exc:
                 # Do not retain a detector exception containing input or model diagnostics.
-                pass
+                failure = (InputTooLong("Input too long") if isinstance(exc, InputTooLong)
+                           else InspectionFailed("Required detector failed"))
             else:
                 continue
-            raise InspectionFailed("Required detector failed")
+            raise failure
         return tuple(findings)
